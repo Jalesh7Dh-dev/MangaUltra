@@ -6,8 +6,14 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+
+data class AniListCharacter(
+    val name: String,
+    val imageUrl: String?
+)
 
 data class AniListMangaMatch(
     val id: Int,
@@ -19,7 +25,8 @@ data class AniListMangaMatch(
     val genres: List<String>,
     val author: String,
     val status: String,
-    val averageScore: Int?
+    val averageScore: Int?,
+    val characters: List<AniListCharacter> = emptyList()
 )
 
 object AniListMangaClient {
@@ -66,6 +73,35 @@ object AniListMangaClient {
                   }
                 }
               }
+              characters(page: 1, perPage: 10, sort: [ROLE, FAVOURITES_DESC]) {
+                nodes {
+                  name {
+                    full
+                  }
+                  image {
+                    large
+                    medium
+                  }
+                }
+              }
+            }
+          }
+        }
+    """
+
+    private const val CHARACTERS_BY_ID_QUERY = """
+        query (${'$'}id: Int) {
+          Media(id: ${'$'}id, type: MANGA) {
+            characters(page: 1, perPage: 12, sort: [ROLE, FAVOURITES_DESC]) {
+              nodes {
+                name {
+                  full
+                }
+                image {
+                  large
+                  medium
+                }
+              }
             }
           }
         }
@@ -103,8 +139,67 @@ object AniListMangaClient {
             }
         }
 
+    suspend fun fetchCharactersById(anilistId: Int): List<AniListCharacter> =
+        withContext(Dispatchers.IO) {
+            try {
+                val variables = JSONObject().apply { put("id", anilistId) }
+                val payload = JSONObject().apply {
+                    put("query", CHARACTERS_BY_ID_QUERY)
+                    put("variables", variables)
+                }
+                val request = Request.Builder()
+                    .url(ENDPOINT)
+                    .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+                    .header("Accept", "application/json")
+                    .header("Content-Type", "application/json")
+                    .build()
+
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@withContext emptyList()
+                    val bodyText = response.body?.string() ?: return@withContext emptyList()
+                    val root = JSONObject(bodyText)
+                    val charObj = root.optJSONObject("data")
+                        ?.optJSONObject("Media")
+                        ?.optJSONObject("characters")
+                    parseCharactersObject(charObj)
+                }
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+
     suspend fun findBestMatch(folderName: String): AniListMangaMatch? {
         return searchManga(folderName, limit = 3).firstOrNull()
+    }
+
+    fun serializeCharacters(characters: List<AniListCharacter>): String {
+        val arr = JSONArray()
+        for (c in characters) {
+            val obj = JSONObject().apply {
+                put("name", c.name)
+                put("imageUrl", c.imageUrl ?: "")
+            }
+            arr.put(obj)
+        }
+        return arr.toString()
+    }
+
+    fun parseCharactersJson(json: String): List<AniListCharacter> {
+        if (json.isBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(json)
+            val result = mutableListOf<AniListCharacter>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val name = obj.optString("name", "").trim()
+                if (name.isBlank()) continue
+                val img = obj.optString("imageUrl", "").takeIf { it.isNotBlank() }
+                result.add(AniListCharacter(name = name, imageUrl = img))
+            }
+            result
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     private fun parseSearchResponse(jsonText: String): List<AniListMangaMatch> {
@@ -155,6 +250,7 @@ object AniListMangaClient {
             }
 
             val author = extractAuthor(item.optJSONObject("staff"))
+            val characters = parseCharactersObject(item.optJSONObject("characters"))
 
             results.add(
                 AniListMangaMatch(
@@ -167,11 +263,25 @@ object AniListMangaClient {
                     genres = genres,
                     author = author,
                     status = status,
-                    averageScore = score
+                    averageScore = score,
+                    characters = characters
                 )
             )
         }
         return results
+    }
+
+    private fun parseCharactersObject(charObj: JSONObject?): List<AniListCharacter> {
+        val nodes = charObj?.optJSONArray("nodes") ?: return emptyList()
+        val list = mutableListOf<AniListCharacter>()
+        for (i in 0 until nodes.length()) {
+            val node = nodes.optJSONObject(i) ?: continue
+            val name = node.optJSONObject("name")?.optStringOrNull("full") ?: continue
+            val imgObj = node.optJSONObject("image")
+            val img = imgObj?.optStringOrNull("large") ?: imgObj?.optStringOrNull("medium")
+            list.add(AniListCharacter(name = name, imageUrl = img))
+        }
+        return list
     }
 
     private fun extractAuthor(staffObj: JSONObject?): String {
@@ -189,7 +299,7 @@ object AniListMangaClient {
             }
             if (names.size >= 2) break
         }
-        return names.joinToString(", ")
+        return names.joinToString(" · ")
     }
 
     private fun formatStatus(raw: String): String {
