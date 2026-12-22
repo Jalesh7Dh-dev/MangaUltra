@@ -33,7 +33,8 @@ data class MangaSeriesEntity(
     val lastReadAt: Long = 0L,
     val lastReadChapterId: String? = null,
     val totalChapters: Int = 0,
-    val completedChapters: Int = 0
+    val completedChapters: Int = 0,
+    val charactersJson: String = ""
 )
 
 @Entity(
@@ -54,6 +55,21 @@ data class MangaChapterEntity(
     val lastReadAt: Long = 0L,
     val thumbPath: String? = null,
     val fileSizeBytes: Long = 0L
+)
+
+@Entity(
+    tableName = "manga_bookmarks",
+    indices = [Index(value = ["seriesId"]), Index(value = ["chapterId"])]
+)
+data class MangaBookmarkEntity(
+    @PrimaryKey val id: String,
+    val seriesId: String,
+    val seriesTitle: String,
+    val chapterId: String,
+    val chapterTitle: String,
+    val pageIndex: Int,
+    val totalPages: Int,
+    val createdAt: Long
 )
 
 @Dao
@@ -195,6 +211,42 @@ interface MangaDao {
     @Query(
         """
         UPDATE manga_series
+        SET title = :title,
+            coverUrl = :coverUrl,
+            bannerUrl = :bannerUrl,
+            year = :year,
+            description = :description,
+            genres = :genres,
+            author = :author,
+            status = :status,
+            averageScore = :averageScore,
+            anilistId = :anilistId,
+            charactersJson = :charactersJson,
+            isMetadataFetched = 1
+        WHERE id = :seriesId
+        """
+    )
+    suspend fun updateSeriesMetadataFull(
+        seriesId: String,
+        title: String,
+        coverUrl: String?,
+        bannerUrl: String?,
+        year: Int?,
+        description: String,
+        genres: String,
+        author: String,
+        status: String,
+        averageScore: Int?,
+        anilistId: Int?,
+        charactersJson: String
+    )
+
+    @Query("UPDATE manga_series SET charactersJson = :charactersJson WHERE id = :seriesId")
+    suspend fun updateSeriesCharacters(seriesId: String, charactersJson: String)
+
+    @Query(
+        """
+        UPDATE manga_series
         SET title = :fallbackTitle,
             coverUrl = NULL,
             bannerUrl = NULL,
@@ -205,16 +257,32 @@ interface MangaDao {
             status = '',
             averageScore = NULL,
             anilistId = NULL,
+            charactersJson = '',
             isMetadataFetched = 0
         WHERE id = :seriesId
         """
     )
     suspend fun clearSeriesMetadata(seriesId: String, fallbackTitle: String)
+
+    @Query("SELECT * FROM manga_bookmarks ORDER BY createdAt DESC")
+    fun observeAllBookmarks(): Flow<List<MangaBookmarkEntity>>
+
+    @Query("SELECT * FROM manga_bookmarks WHERE chapterId = :chapterId ORDER BY pageIndex ASC")
+    fun observeBookmarksForChapter(chapterId: String): Flow<List<MangaBookmarkEntity>>
+
+    @Query("SELECT * FROM manga_bookmarks WHERE id = :id LIMIT 1")
+    suspend fun getBookmark(id: String): MangaBookmarkEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertBookmark(bookmark: MangaBookmarkEntity)
+
+    @Query("DELETE FROM manga_bookmarks WHERE id = :id")
+    suspend fun deleteBookmark(id: String)
 }
 
 @Database(
-    entities = [MangaSeriesEntity::class, MangaChapterEntity::class],
-    version = 1,
+    entities = [MangaSeriesEntity::class, MangaChapterEntity::class, MangaBookmarkEntity::class],
+    version = 2,
     exportSchema = false
 )
 abstract class MangaDatabase : RoomDatabase() {
