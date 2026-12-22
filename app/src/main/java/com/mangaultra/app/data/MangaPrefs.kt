@@ -2,11 +2,20 @@ package com.mangaultra.app.data
 
 import android.content.Context
 
-enum class ReadingMode {
-    RTL,
-    LTR,
-    WEBTOON
+enum class ReadingMode(val label: String) {
+    STANDARD("Standard"),
+    RTL("R-to-L"),
+    VERTICAL("Vertical"),
+    WEBTOON("Webtoon")
 }
+
+data class ReaderColorFilter(
+    val enabled: Boolean = false,
+    val brightness: Float = 1.0f,
+    val warmth: Float = 0.0f,
+    val invert: Boolean = false,
+    val grayscale: Boolean = false
+)
 
 class MangaPrefs(context: Context) {
 
@@ -16,13 +25,26 @@ class MangaPrefs(context: Context) {
         get() = prefs.getString(KEY_LIBRARY_URI, null)
         set(value) = prefs.edit().putString(KEY_LIBRARY_URI, value).apply()
 
-    var readingMode: ReadingMode
+    var defaultReadingMode: ReadingMode
         get() {
             val saved = prefs.getString(KEY_READING_MODE, ReadingMode.RTL.name)
             return runCatching { ReadingMode.valueOf(saved ?: ReadingMode.RTL.name) }
                 .getOrDefault(ReadingMode.RTL)
         }
         set(value) = prefs.edit().putString(KEY_READING_MODE, value.name).apply()
+
+    fun getReadingModeForSeries(seriesId: String): ReadingMode {
+        val saved = prefs.getString("$KEY_SERIES_MODE_PREFIX$seriesId", null)
+        return if (saved != null) {
+            runCatching { ReadingMode.valueOf(saved) }.getOrDefault(defaultReadingMode)
+        } else {
+            defaultReadingMode
+        }
+    }
+
+    fun setReadingModeForSeries(seriesId: String, mode: ReadingMode) {
+        prefs.edit().putString("$KEY_SERIES_MODE_PREFIX$seriesId", mode.name).apply()
+    }
 
     var volumeKeyNavigation: Boolean
         get() = prefs.getBoolean(KEY_VOLUME_KEYS, true)
@@ -40,17 +62,48 @@ class MangaPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_TAP_ZONES, true)
         set(value) = prefs.edit().putBoolean(KEY_TAP_ZONES, value).apply()
 
-    var showPageNumberBar: Boolean
-        get() = prefs.getBoolean(KEY_SHOW_PAGE_BAR, true)
-        set(value) = prefs.edit().putBoolean(KEY_SHOW_PAGE_BAR, value).apply()
+    var alwaysShowProgressBar: Boolean
+        get() = prefs.getBoolean(KEY_ALWAYS_SHOW_BAR, true)
+        set(value) = prefs.edit().putBoolean(KEY_ALWAYS_SHOW_BAR, value).apply()
+
+    var autoScrollSpeed: Float
+        get() = prefs.getFloat(KEY_AUTO_SCROLL_SPEED, 1.0f).coerceIn(0.3f, 3.0f)
+        set(value) = prefs.edit().putFloat(KEY_AUTO_SCROLL_SPEED, value.coerceIn(0.3f, 3.0f)).apply()
+
+    fun getColorFilter(): ReaderColorFilter {
+        return ReaderColorFilter(
+            enabled = prefs.getBoolean(KEY_CF_ENABLED, false),
+            brightness = prefs.getFloat(KEY_CF_BRIGHTNESS, 1.0f).coerceIn(0.25f, 1.0f),
+            warmth = prefs.getFloat(KEY_CF_WARMTH, 0.0f).coerceIn(0.0f, 0.65f),
+            invert = prefs.getBoolean(KEY_CF_INVERT, false),
+            grayscale = prefs.getBoolean(KEY_CF_GRAYSCALE, false)
+        )
+    }
+
+    fun saveColorFilter(filter: ReaderColorFilter) {
+        prefs.edit()
+            .putBoolean(KEY_CF_ENABLED, filter.enabled)
+            .putFloat(KEY_CF_BRIGHTNESS, filter.brightness.coerceIn(0.25f, 1.0f))
+            .putFloat(KEY_CF_WARMTH, filter.warmth.coerceIn(0.0f, 0.65f))
+            .putBoolean(KEY_CF_INVERT, filter.invert)
+            .putBoolean(KEY_CF_GRAYSCALE, filter.grayscale)
+            .apply()
+    }
 
     companion object {
         private const val KEY_LIBRARY_URI = "library_tree_uri"
         private const val KEY_READING_MODE = "reading_mode"
+        private const val KEY_SERIES_MODE_PREFIX = "series_mode_"
         private const val KEY_VOLUME_KEYS = "volume_key_navigation"
         private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
         private const val KEY_AUTO_NEXT = "auto_next_chapter"
         private const val KEY_TAP_ZONES = "tap_zone_navigation"
-        private const val KEY_SHOW_PAGE_BAR = "show_page_number_bar"
+        private const val KEY_ALWAYS_SHOW_BAR = "always_show_progress_bar"
+        private const val KEY_AUTO_SCROLL_SPEED = "auto_scroll_speed"
+        private const val KEY_CF_ENABLED = "cf_enabled"
+        private const val KEY_CF_BRIGHTNESS = "cf_brightness"
+        private const val KEY_CF_WARMTH = "cf_warmth"
+        private const val KEY_CF_INVERT = "cf_invert"
+        private const val KEY_CF_GRAYSCALE = "cf_grayscale"
     }
 }
