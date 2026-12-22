@@ -1,5 +1,6 @@
 package com.mangaultra.app.ui
 
+import android.os.Environment
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -29,54 +29,46 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.ViewList
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -86,663 +78,815 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import com.mangaultra.app.data.AniListCharacter
-import com.mangaultra.app.data.AniListMangaClient
-import com.mangaultra.app.data.AniListMangaMatch
+import com.mangaultra.app.data.LocalMangaFile
 import com.mangaultra.app.data.MangaBookmarkEntity
-import com.mangaultra.app.data.MangaChapterEntity
 import com.mangaultra.app.data.MangaDao
-import com.mangaultra.app.data.MangaSeriesEntity
-import kotlinx.coroutines.launch
+import com.mangaultra.app.data.MangaHistoryEntity
+import com.mangaultra.app.data.MangaPrefs
+import com.mangaultra.app.data.OfflineMangaFiles
+import com.mangaultra.app.data.OfflineThumbInfo
 import java.io.File
 
-private val AmoledBlack = Color(0xFF000000)
-private val CardDark = Color(0xFF141414)
-private val PillDark = Color(0xFF1E1E1E)
-private val CrimsonAccent = Color(0xFFE53945)
-private val CrimsonDeep = Color(0xFF8E1B28)
+enum class BrowserTab(val label: String) {
+    STORAGE("Storage"),
+    DIRECTORY("Directory"),
+    HISTORY("History"),
+    BOOKMARK("Bookmark")
+}
+
+private val BgDark = Color(0xFF141414)
+private val TopBarDark = Color(0xFF202020)
+private val TileDark = Color(0xFF242424)
+private val DividerDark = Color(0xFF2C2C2C)
+private val AccentBlue = Color(0xFF4FA3E3)
+private val FolderLavender = Color(0xFFB39DDB)
 private val UltraGreen = Color(0xFF22C55E)
-private val SubtleText = Color(0xFF9E9E9E)
+private val SubtleGray = Color(0xFFA0A0A0)
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MangaHomeScreen(
-    allSeries: List<MangaSeriesEntity>,
-    continueReading: List<MangaSeriesEntity>,
-    bookmarks: List<MangaBookmarkEntity>,
-    isScanning: Boolean,
-    scanStatus: String,
-    hasFolderSelected: Boolean,
-    onPickFolder: () -> Unit,
-    onRescanFolder: () -> Unit,
-    onOpenSeries: (MangaSeriesEntity) -> Unit,
-    onQuickReadSeries: (MangaSeriesEntity) -> Unit,
-    onOpenBookmark: (MangaBookmarkEntity) -> Unit,
-    onDeleteBookmark: (MangaBookmarkEntity) -> Unit
+fun StoragePermissionScreen(
+    onRequestPermission: () -> Unit
 ) {
-    var searchQuery by remember { mutableStateOf("") }
-    var showBookmarksSheet by remember { mutableStateOf(false) }
-
-    val filteredSeries = remember(allSeries, searchQuery) {
-        if (searchQuery.isBlank()) {
-            allSeries
-        } else {
-            val q = searchQuery.trim().lowercase()
-            allSeries.filter {
-                it.title.lowercase().contains(q) ||
-                    it.folderName.lowercase().contains(q) ||
-                    it.genres.lowercase().contains(q)
-            }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(84.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(TileDark)
+                .border(1.dp, Color(0xFF3A3A3A), RoundedCornerShape(22.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Filled.FolderOpen,
+                contentDescription = null,
+                tint = FolderLavender,
+                modifier = Modifier.size(44.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(20.dp))
+        Text(
+            text = "MangaUltra Offline",
+            color = Color.White,
+            fontSize = 24.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = "Phone ke folders aur downloaded .cbz / .pdf manga seedha open karne ke liye Storage permission allow karo.",
+            color = SubtleGray,
+            fontSize = 14.sp,
+            textAlign = TextAlign.Center,
+            lineHeight = 20.sp
+        )
+        Spacer(modifier = Modifier.height(24.dp))
+        Button(
+            onClick = onRequestPermission,
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = AccentBlue,
+                contentColor = Color.Black
+            ),
+            contentPadding = PaddingValues(horizontal = 26.dp, vertical = 14.dp)
+        ) {
+            Text(
+                text = "Allow Storage Access",
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp
+            )
         }
     }
+}
 
-    val heroSeries = remember(continueReading, allSeries) {
-        continueReading.firstOrNull()
-            ?: allSeries.firstOrNull { !it.bannerUrl.isNullOrBlank() || !it.coverUrl.isNullOrBlank() }
-            ?: allSeries.firstOrNull()
+@Composable
+fun OfflineBrowserScreen(
+    selectedTab: BrowserTab,
+    currentDirPath: String,
+    favoriteFolders: Set<String>,
+    latestRecent: MangaHistoryEntity?,
+    historyList: List<MangaHistoryEntity>,
+    bookmarks: List<MangaBookmarkEntity>,
+    dao: MangaDao,
+    prefs: MangaPrefs,
+    onSelectTab: (BrowserTab) -> Unit,
+    onNavigateToDirectory: (String) -> Unit,
+    onToggleFavoriteFolder: (String) -> Unit,
+    onOpenMangaFile: (LocalMangaFile, Int) -> Unit,
+    onOpenRecentHistory: (MangaHistoryEntity) -> Unit,
+    onOpenBookmark: (MangaBookmarkEntity) -> Unit,
+    onDeleteHistory: (MangaHistoryEntity) -> Unit,
+    onClearAllHistory: () -> Unit,
+    onDeleteBookmark: (MangaBookmarkEntity) -> Unit
+) {
+    val rootStoragePath = remember { Environment.getExternalStorageDirectory().absolutePath }
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var sortDescending by remember { mutableStateOf(false) }
+    var viewOverrideGrid by remember(currentDirPath) { mutableStateOf<Boolean?>(null) }
+
+    val currentDirFile = remember(currentDirPath) { File(currentDirPath) }
+    val currentTitle = remember(selectedTab, currentDirPath, rootStoragePath) {
+        when (selectedTab) {
+            BrowserTab.STORAGE -> "0"
+            BrowserTab.DIRECTORY -> {
+                if (currentDirPath == rootStoragePath) "0"
+                else currentDirFile.name.ifBlank { "Storage" }
+            }
+            BrowserTab.HISTORY -> "History"
+            BrowserTab.BOOKMARK -> "Bookmark"
+        }
     }
+    val canGoParent = currentDirPath != rootStoragePath && currentDirFile.parentFile != null
+    val isCurrentStarred = favoriteFolders.contains(currentDirPath)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AmoledBlack)
+            .background(BgDark)
     ) {
-        if (!hasFolderSelected && allSeries.isEmpty() && !isScanning) {
-            EmptyFolderState(onPickFolder = onPickFolder)
-        } else {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
-                contentPadding = PaddingValues(bottom = 28.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.fillMaxSize()
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Top App Bar (ComicScreen dark header)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(TopBarDark)
+                    .statusBarsPadding()
             ) {
-                // Hero Banner + Top Header + Search Bar + Corner Folder Button
-                item(span = { GridItemSpan(maxLineSpan) }, key = "hero_header") {
-                    HomeHeroHeaderSection(
-                        heroSeries = if (searchQuery.isBlank()) heroSeries else null,
-                        searchQuery = searchQuery,
-                        onSearchQueryChange = { searchQuery = it },
-                        bookmarkCount = bookmarks.size,
-                        isScanning = isScanning,
-                        scanStatus = scanStatus,
-                        onPickFolder = onPickFolder,
-                        onRescanFolder = onRescanFolder,
-                        onOpenBookmarks = { showBookmarksSheet = true },
-                        onQuickReadHero = { heroSeries?.let(onQuickReadSeries) },
-                        onOpenHeroDetails = { heroSeries?.let(onOpenSeries) }
-                    )
-                }
-
-                // Continue Reading horizontal carousel
-                if (continueReading.isNotEmpty() && searchQuery.isBlank()) {
-                    item(span = { GridItemSpan(maxLineSpan) }, key = "continue_header") {
-                        SectionTitleRow(
-                            title = "Continue Reading",
-                            accentColor = UltraGreen,
-                            modifier = Modifier.padding(horizontal = 14.dp)
-                        )
-                    }
-                    item(span = { GridItemSpan(maxLineSpan) }, key = "continue_row") {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            items(continueReading, key = { "cr_${it.id}" }) { series ->
-                                CompactContinuePosterCard(
-                                    series = series,
-                                    onClick = { onQuickReadSeries(series) },
-                                    onLongDetails = { onOpenSeries(series) }
-                                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (selectedTab == BrowserTab.DIRECTORY && canGoParent) {
+                        IconButton(
+                            onClick = {
+                                val parent = currentDirFile.parentFile?.absolutePath ?: rootStoragePath
+                                onNavigateToDirectory(parent)
                             }
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Parent folder",
+                                tint = Color.White
+                            )
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.width(10.dp))
+                    }
+
+                    Text(
+                        text = currentTitle,
+                        color = Color.White,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    if (selectedTab == BrowserTab.DIRECTORY) {
+                        IconButton(onClick = { onToggleFavoriteFolder(currentDirPath) }) {
+                            Icon(
+                                imageVector = if (isCurrentStarred) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                                contentDescription = "Star folder",
+                                tint = if (isCurrentStarred) Color(0xFFFFD54F) else Color.White
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                searchOpen = !searchOpen
+                                if (!searchOpen) searchQuery = ""
+                            }
+                        ) {
+                            Icon(
+                                imageVector = if (searchOpen) Icons.Filled.Close else Icons.Filled.Search,
+                                contentDescription = "Search",
+                                tint = Color.White
+                            )
+                        }
+                    } else if (selectedTab == BrowserTab.HISTORY && historyList.isNotEmpty()) {
+                        IconButton(onClick = onClearAllHistory) {
+                            Icon(
+                                imageVector = Icons.Filled.Delete,
+                                contentDescription = "Clear history",
+                                tint = SubtleGray
+                            )
                         }
                     }
                 }
 
-                // Main Library Grid Header
-                item(span = { GridItemSpan(maxLineSpan) }, key = "library_header") {
-                    SectionTitleRow(
-                        title = if (searchQuery.isBlank()) "Your Library (${filteredSeries.size})" else "Results (${filteredSeries.size})",
-                        accentColor = CrimsonAccent,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp)
+                if (searchOpen && selectedTab == BrowserTab.DIRECTORY) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Filter folder / file...", color = SubtleGray, fontSize = 13.sp) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = BgDark,
+                            unfocusedContainerColor = BgDark,
+                            focusedBorderColor = AccentBlue,
+                            unfocusedBorderColor = DividerDark,
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
                     )
                 }
 
-                if (filteredSeries.isEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }, key = "empty_results") {
+                // 4 ComicScreen-style Tabs: Storage | Directory | History | Bookmark
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    BrowserTab.entries.forEach { tab ->
+                        val active = (tab == selectedTab)
                         Column(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 24.dp, vertical = 40.dp),
+                                .weight(1f)
+                                .clickable {
+                                    searchOpen = false
+                                    searchQuery = ""
+                                    onSelectTab(tab)
+                                },
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = if (isScanning) "Folder scan ho raha hai..." else "Koi manga nahi mila",
-                                color = Color.White,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 15.sp
+                                text = tab.label,
+                                color = if (active) Color.White else SubtleGray,
+                                fontSize = 14.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1,
+                                modifier = Modifier.padding(vertical = 11.dp)
                             )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = if (searchQuery.isBlank()) {
-                                    "Corner ke Folder button se apna .cbz ya .pdf wala manga folder select karo."
-                                } else {
-                                    "Search clear karke dobara check karo."
-                                },
-                                color = SubtleText,
-                                fontSize = 13.sp,
-                                textAlign = TextAlign.Center
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(2.5.dp)
+                                    .background(if (active) AccentBlue else Color.Transparent)
                             )
                         }
                     }
-                } else {
-                    items(filteredSeries, key = { it.id }) { series ->
-                        val itemIndex = filteredSeries.indexOf(series)
-                        val col = itemIndex % 3
-                        val startPad = if (col == 0) 14.dp else 0.dp
-                        val endPad = if (col == 2) 14.dp else 0.dp
-                        LibraryPosterGridCard(
-                            series = series,
-                            onClick = { onOpenSeries(series) },
-                            modifier = Modifier.padding(start = startPad, end = endPad)
+                }
+            }
+
+            // Tab Body
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                when (selectedTab) {
+                    BrowserTab.STORAGE -> {
+                        StorageTabContent(
+                            rootPath = rootStoragePath,
+                            latestRecent = latestRecent,
+                            favoriteFolders = favoriteFolders,
+                            onOpenRecent = { latestRecent?.let(onOpenRecentHistory) },
+                            onOpenFolder = { path ->
+                                prefs.lastDirectoryPath = path
+                                onNavigateToDirectory(path)
+                                onSelectTab(BrowserTab.DIRECTORY)
+                            },
+                            onRemoveFavorite = onToggleFavoriteFolder
+                        )
+                    }
+
+                    BrowserTab.DIRECTORY -> {
+                        DirectoryTabContent(
+                            dirPath = currentDirPath,
+                            rootPath = rootStoragePath,
+                            searchQuery = searchQuery,
+                            sortDescending = sortDescending,
+                            viewOverrideGrid = viewOverrideGrid,
+                            latestRecent = latestRecent,
+                            dao = dao,
+                            onOpenFolder = { path ->
+                                searchQuery = ""
+                                prefs.lastDirectoryPath = path
+                                onNavigateToDirectory(path)
+                            },
+                            onOpenFile = onOpenMangaFile,
+                            onGoParent = {
+                                val parent = currentDirFile.parentFile?.absolutePath ?: rootStoragePath
+                                onNavigateToDirectory(parent)
+                            },
+                            onOpenRecent = { latestRecent?.let(onOpenRecentHistory) },
+                            onToggleView = { currentIsGrid -> viewOverrideGrid = !currentIsGrid },
+                            onToggleSort = { sortDescending = !sortDescending }
+                        )
+                    }
+
+                    BrowserTab.HISTORY -> {
+                        HistoryTabContent(
+                            historyList = historyList,
+                            onOpenHistory = onOpenRecentHistory,
+                            onDeleteHistory = onDeleteHistory
+                        )
+                    }
+
+                    BrowserTab.BOOKMARK -> {
+                        BookmarkTabContent(
+                            bookmarks = bookmarks,
+                            onOpenBookmark = onOpenBookmark,
+                            onDeleteBookmark = onDeleteBookmark
                         )
                     }
                 }
             }
         }
-    }
 
-    if (showBookmarksSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showBookmarksSheet = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = Color(0xFF141414),
-            contentColor = Color.White
-        ) {
-            BookmarksSheetContent(
-                bookmarks = bookmarks,
-                onOpenBookmark = {
-                    showBookmarksSheet = false
-                    onOpenBookmark(it)
-                },
-                onDeleteBookmark = onDeleteBookmark
-            )
+        // Bottom-right blue Resume FAB on Storage tab (ComicScreen style)
+        if (selectedTab == BrowserTab.STORAGE && latestRecent != null) {
+            FloatingActionButton(
+                onClick = { onOpenRecentHistory(latestRecent) },
+                containerColor = Color(0xFF1E88E5),
+                contentColor = Color.White,
+                shape = CircleShape,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(18.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.PlayArrow,
+                    contentDescription = "Resume recent",
+                    modifier = Modifier.size(28.dp)
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun HomeHeroHeaderSection(
-    heroSeries: MangaSeriesEntity?,
-    searchQuery: String,
-    onSearchQueryChange: (String) -> Unit,
-    bookmarkCount: Int,
-    isScanning: Boolean,
-    scanStatus: String,
-    onPickFolder: () -> Unit,
-    onRescanFolder: () -> Unit,
-    onOpenBookmarks: () -> Unit,
-    onQuickReadHero: () -> Unit,
-    onOpenHeroDetails: () -> Unit
+private fun StorageTabContent(
+    rootPath: String,
+    latestRecent: MangaHistoryEntity?,
+    favoriteFolders: Set<String>,
+    onOpenRecent: () -> Unit,
+    onOpenFolder: (String) -> Unit,
+    onRemoveFavorite: (String) -> Unit
 ) {
-    val heroModel = remember(heroSeries) {
-        heroSeries?.let { s ->
-            when {
-                !s.bannerUrl.isNullOrBlank() -> s.bannerUrl
-                !s.coverUrl.isNullOrBlank() -> s.coverUrl
-                !s.localThumbPath.isNullOrBlank() -> File(s.localThumbPath)
-                else -> null
-            }
-        }
+    val downloadDir = remember(rootPath) {
+        File(rootPath, "Download").takeIf { it.exists() && it.isDirectory }
+    }
+    val validFavorites = remember(favoriteFolders) {
+        favoriteFolders.map { File(it) }.filter { it.exists() && it.isDirectory }
+            .sortedBy { it.name.lowercase() }
     }
 
-    Box(modifier = Modifier.fillMaxWidth()) {
-        if (heroSeries != null && heroModel != null) {
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(heroModel)
-                    .crossfade(true)
-                    .build(),
-                contentDescription = heroSeries.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(430.dp)
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(430.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.0f to Color(0xCC000000),
-                                0.35f to Color(0x55000000),
-                                0.72f to Color(0xDD000000),
-                                1.0f to AmoledBlack
-                            )
-                        )
-                    )
-            )
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+    ) {
+        // Recent row right at the top (ComicScreen screenshot 1)
+        if (latestRecent != null) {
+            item(key = "storage_recent") {
+                val pageInfo = if (latestRecent.totalPages > 0) {
+                    " · ${latestRecent.lastReadPage + 1}/${latestRecent.totalPages}"
+                } else {
+                    ""
+                }
+                StorageListRow(
+                    icon = Icons.Filled.Schedule,
+                    iconTint = Color.White,
+                    title = "Recent",
+                    subtitle = "${latestRecent.filePath}$pageInfo",
+                    onClick = onOpenRecent
+                )
+                HorizontalDivider(color = DividerDark, thickness = 1.dp)
+            }
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 10.dp)
-        ) {
-            // Top Bar: Reading title + Corner Folder & Utility Icons
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Reading",
-                        color = Color.White,
-                        fontSize = 30.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                    Text(
-                        text = "Local manga, manhwa and comics.",
-                        color = Color(0xFFCCCCCC),
-                        fontSize = 13.sp
-                    )
-                }
+        // Device root storage row
+        item(key = "storage_device") {
+            StorageListRow(
+                icon = Icons.Filled.PhoneAndroid,
+                iconTint = Color.White,
+                title = "Device",
+                subtitle = rootPath,
+                onClick = { onOpenFolder(rootPath) }
+            )
+            HorizontalDivider(color = DividerDark, thickness = 1.dp)
+        }
 
-                if (bookmarkCount > 0) {
-                    IconButton(
-                        onClick = onOpenBookmarks,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(Color(0x88141414))
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Bookmark,
-                            contentDescription = "Bookmarks",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                }
-
-                IconButton(
-                    onClick = onRescanFolder,
-                    enabled = !isScanning,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(Color(0x88141414))
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Refresh,
-                        contentDescription = "Rescan",
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(6.dp))
-
-                // Corner Folder Selection Button
-                IconButton(
-                    onClick = onPickFolder,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xCC1E1E1E))
-                        .border(1.dp, Color(0xFF3A3A3A), CircleShape)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.FolderOpen,
-                        contentDescription = "Select Folder",
-                        tint = UltraGreen,
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
+        // Quick Download folder shortcut
+        if (downloadDir != null) {
+            item(key = "storage_download") {
+                StorageListRow(
+                    icon = Icons.Filled.Folder,
+                    iconTint = FolderLavender,
+                    title = "Download",
+                    subtitle = downloadDir.absolutePath,
+                    onClick = { onOpenFolder(downloadDir.absolutePath) }
+                )
+                HorizontalDivider(color = DividerDark, thickness = 1.dp)
             }
+        }
 
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Search bar matching screenshot style
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = onSearchQueryChange,
-                    placeholder = {
-                        Text(
-                            text = "Search a title",
-                            color = Color(0xFFA0A0A0),
-                            fontSize = 14.sp
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Filled.Search,
-                            contentDescription = null,
-                            tint = Color(0xFFA0A0A0)
-                        )
-                    },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { onSearchQueryChange("") }) {
-                                Icon(
-                                    imageVector = Icons.Filled.Close,
-                                    contentDescription = "Clear",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(24.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = Color(0xAA161616),
-                        unfocusedContainerColor = Color(0x99161616),
-                        focusedBorderColor = Color(0xFF444444),
-                        unfocusedBorderColor = Color(0xFF2B2B2B),
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        cursorColor = CrimsonAccent
-                    ),
-                    modifier = Modifier.weight(1f)
+        // User-starred quick folders
+        if (validFavorites.isNotEmpty()) {
+            item(key = "fav_header") {
+                Text(
+                    text = "Pinned Folders",
+                    color = AccentBlue,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 6.dp)
                 )
             }
-
-            if (isScanning) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    LinearProgressIndicator(
-                        color = UltraGreen,
-                        trackColor = Color(0xFF262626),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp)
-                            .clip(RoundedCornerShape(4.dp))
+            items(validFavorites, key = { "fav_${it.absolutePath}" }) { folder ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenFolder(folder.absolutePath) }
+                        .padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Star,
+                        contentDescription = null,
+                        tint = Color(0xFFFFD54F),
+                        modifier = Modifier.size(26.dp)
                     )
-                    if (scanStatus.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = scanStatus,
-                            color = Color(0xFFCCCCCC),
-                            fontSize = 11.sp,
+                            text = folder.name,
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = folder.absolutePath,
+                            color = SubtleGray,
+                            fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                }
-            }
-
-            // Dynamic Hero Info Overlay
-            if (heroSeries != null) {
-                Spacer(modifier = Modifier.height(54.dp))
-
-                Surface(
-                    color = CrimsonDeep.copy(alpha = 0.85f),
-                    shape = RoundedCornerShape(6.dp)
-                ) {
-                    Text(
-                        text = "MANGA",
-                        color = Color(0xFFFFB4BC),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Text(
-                    text = heroSeries.title,
-                    color = Color.White,
-                    fontSize = 30.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    lineHeight = 34.sp
-                )
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                val metaLine = buildString {
-                    val genres = heroSeries.genres
-                        .split(",")
-                        .map { it.trim() }
-                        .filter { it.isNotBlank() }
-                        .take(3)
-                        .joinToString(" · ")
-                    if (genres.isNotBlank()) append(genres)
-                    if (heroSeries.averageScore != null) {
-                        if (isNotEmpty()) append(" · ")
-                        append("★ ${String.format("%.1f", heroSeries.averageScore / 10.0)}")
-                    } else if (isEmpty()) {
-                        append("${heroSeries.totalChapters} items offline")
-                    }
-                }
-                Text(
-                    text = metaLine,
-                    color = Color(0xFFD6D6D6),
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Button(
-                        onClick = onQuickReadHero,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = CrimsonDeep,
-                            contentColor = Color.White
-                        ),
-                        contentPadding = PaddingValues(vertical = 13.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .border(1.dp, CrimsonAccent.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
-                    ) {
+                    IconButton(onClick = { onRemoveFavorite(folder.absolutePath) }) {
                         Icon(
-                            imageVector = Icons.Filled.AutoStories,
-                            contentDescription = null,
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = "Unpin",
+                            tint = SubtleGray,
                             modifier = Modifier.size(18.dp)
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (heroSeries.lastReadAt > 0L) "Resume" else "Read",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp
-                        )
-                    }
-
-                    OutlinedButton(
-                        onClick = onOpenHeroDetails,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = Color(0x99161616),
-                            contentColor = Color.White
-                        ),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF3A3A3A)),
-                        contentPadding = PaddingValues(vertical = 13.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Add,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Details",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp
-                        )
                     }
                 }
+                HorizontalDivider(color = DividerDark, thickness = 1.dp)
             }
         }
     }
 }
 
 @Composable
-private fun SectionTitleRow(
+private fun StorageListRow(
+    icon: ImageVector,
+    iconTint: Color,
     title: String,
-    accentColor: Color,
-    modifier: Modifier = Modifier
+    subtitle: String,
+    onClick: () -> Unit
 ) {
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = title,
+            tint = iconTint,
+            modifier = Modifier.size(28.dp)
+        )
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                color = Color(0xFFC8C8C8),
+                fontSize = 12.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun DirectoryTabContent(
+    dirPath: String,
+    rootPath: String,
+    searchQuery: String,
+    sortDescending: Boolean,
+    viewOverrideGrid: Boolean?,
+    latestRecent: MangaHistoryEntity?,
+    dao: MangaDao,
+    onOpenFolder: (String) -> Unit,
+    onOpenFile: (LocalMangaFile, Int) -> Unit,
+    onGoParent: () -> Unit,
+    onOpenRecent: () -> Unit,
+    onToggleView: (Boolean) -> Unit,
+    onToggleSort: () -> Unit
+) {
+    var folders by remember(dirPath) { mutableStateOf<List<File>>(emptyList()) }
+    var mangaFiles by remember(dirPath) { mutableStateOf<List<LocalMangaFile>>(emptyList()) }
+    var isLoading by remember(dirPath) { mutableStateOf(true) }
+
+    val folderHistory by dao.observeHistoryForFolder(dirPath).collectAsState(initial = emptyList())
+    val historyMap = remember(folderHistory) { folderHistory.associateBy { it.filePath } }
+
+    LaunchedEffect(dirPath, sortDescending) {
+        isLoading = true
+        val listed = OfflineMangaFiles.listDirectory(File(dirPath), sortDescending = sortDescending)
+        folders = listed.first
+        mangaFiles = listed.second
+        isLoading = false
+    }
+
+    val filteredFolders = remember(folders, searchQuery) {
+        if (searchQuery.isBlank()) folders
+        else folders.filter { it.name.contains(searchQuery.trim(), ignoreCase = true) }
+    }
+    val filteredFiles = remember(mangaFiles, searchQuery) {
+        if (searchQuery.isBlank()) mangaFiles
+        else mangaFiles.filter {
+            it.title.contains(searchQuery.trim(), ignoreCase = true) ||
+                it.fileName.contains(searchQuery.trim(), ignoreCase = true)
+        }
+    }
+
+    val autoVolumeGrid = remember(filteredFiles) {
+        OfflineMangaFiles.looksLikeVolumeList(filteredFiles)
+    }
+    val showFilesAsGrid = viewOverrideGrid ?: autoVolumeGrid
+    val canGoParent = dirPath != rootPath && File(dirPath).parentFile != null
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Current directory path bar (matches ComicScreen screenshot 2)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xFF1A1A1A))
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = dirPath,
+                color = AccentBlue,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (filteredFiles.isNotEmpty()) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "${filteredFiles.size} files",
+                    color = SubtleGray,
+                    fontSize = 11.sp
+                )
+            }
+        }
+
+        // Main Directory Content (12-span grid -> 4 cols for folders, 3 cols for volume covers, 1 col for chapter list)
         Box(
             modifier = Modifier
-                .size(8.dp)
-                .clip(CircleShape)
-                .background(accentColor)
+                .weight(1f)
+                .fillMaxWidth()
+                .background(if (filteredFiles.isNotEmpty() && filteredFolders.isEmpty() && showFilesAsGrid) Color.Black else BgDark)
+        ) {
+            if (isLoading) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = AccentBlue)
+                }
+            } else if (filteredFolders.isEmpty() && filteredFiles.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (searchQuery.isBlank()) "Is folder me koi subfolder ya .cbz/.pdf file nahi hai." else "Koi match nahi mila.",
+                        color = SubtleGray,
+                        fontSize = 14.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(12),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    // 4-Column Folder Tiles (ComicScreen style)
+                    if (filteredFolders.isNotEmpty()) {
+                        items(
+                            items = filteredFolders,
+                            span = { GridItemSpan(3) },
+                            key = { "dir_${it.absolutePath}" }
+                        ) { folder ->
+                            DirectoryFolderTile(
+                                folder = folder,
+                                onClick = { onOpenFolder(folder.absolutePath) }
+                            )
+                        }
+                    }
+
+                    // Spacer between folders and manga files when both exist
+                    if (filteredFolders.isNotEmpty() && filteredFiles.isNotEmpty()) {
+                        item(span = { GridItemSpan(12) }, key = "files_divider") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp, bottom = 2.dp, start = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (showFilesAsGrid) "Volumes (${filteredFiles.size})" else "Chapters (${filteredFiles.size})",
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+
+                    // Manga Files: Volume Cover Grid (3 cols) OR Clean Chapter List (1 col)
+                    if (filteredFiles.isNotEmpty()) {
+                        if (showFilesAsGrid) {
+                            items(
+                                items = filteredFiles,
+                                span = { GridItemSpan(4) },
+                                key = { "vol_${it.filePath}" }
+                            ) { file ->
+                                val history = historyMap[file.filePath]
+                                VolumeGridCard(
+                                    file = file,
+                                    history = history,
+                                    onClick = {
+                                        val startPage = if (history != null && !history.isCompleted) history.lastReadPage else 0
+                                        onOpenFile(file, startPage)
+                                    }
+                                )
+                            }
+                        } else {
+                            items(
+                                items = filteredFiles,
+                                span = { GridItemSpan(12) },
+                                key = { "ch_${it.filePath}" }
+                            ) { file ->
+                                val history = historyMap[file.filePath]
+                                ChapterFileRow(
+                                    file = file,
+                                    history = history,
+                                    onClick = {
+                                        val startPage = if (history != null && !history.isCompleted) history.lastReadPage else 0
+                                        onOpenFile(file, startPage)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom Toolbar (Matches ComicScreen Directory bottom bar: Up | Recent | View | Sort)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(TopBarDark)
+                .navigationBarsPadding()
+                .padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            DirectoryBottomButton(
+                icon = Icons.Filled.ArrowUpward,
+                label = "Up",
+                enabled = canGoParent,
+                active = false,
+                onClick = onGoParent,
+                modifier = Modifier.weight(1f)
+            )
+            DirectoryBottomButton(
+                icon = Icons.Filled.History,
+                label = "Recent",
+                enabled = latestRecent != null,
+                active = false,
+                onClick = onOpenRecent,
+                modifier = Modifier.weight(1f)
+            )
+            DirectoryBottomButton(
+                icon = if (showFilesAsGrid) Icons.Filled.GridView else Icons.Filled.ViewList,
+                label = if (showFilesAsGrid) "Grid" else "List",
+                enabled = true,
+                active = true,
+                onClick = { onToggleView(showFilesAsGrid) },
+                modifier = Modifier.weight(1f)
+            )
+            DirectoryBottomButton(
+                icon = Icons.Filled.SwapVert,
+                label = if (sortDescending) "Z-A" else "A-Z",
+                enabled = true,
+                active = sortDescending,
+                onClick = onToggleSort,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun DirectoryFolderTile(
+    folder: File,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(TileDark)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Folder,
+            contentDescription = folder.name,
+            tint = FolderLavender,
+            modifier = Modifier.size(34.dp)
         )
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = title,
+            text = folder.name,
             color = Color.White,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold
+            fontSize = 11.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            lineHeight = 14.sp
         )
     }
 }
 
 @Composable
-private fun CompactContinuePosterCard(
-    series: MangaSeriesEntity,
-    onClick: () -> Unit,
-    onLongDetails: () -> Unit
+private fun VolumeGridCard(
+    file: LocalMangaFile,
+    history: MangaHistoryEntity?,
+    onClick: () -> Unit
 ) {
-    val coverModel = remember(series.coverUrl, series.localThumbPath) {
-        when {
-            !series.coverUrl.isNullOrBlank() -> series.coverUrl
-            !series.localThumbPath.isNullOrBlank() -> File(series.localThumbPath)
-            else -> null
+    val context = LocalContext.current
+    var thumbInfo by remember(file.filePath) {
+        mutableStateOf(
+            OfflineThumbInfo(
+                thumbPath = history?.thumbPath,
+                pageCount = history?.totalPages ?: 0
+            )
+        )
+    }
+
+    LaunchedEffect(file.filePath) {
+        if (thumbInfo.thumbPath == null || !File(thumbInfo.thumbPath!!).exists() || thumbInfo.pageCount <= 0) {
+            thumbInfo = OfflineMangaFiles.getOrCreateThumbInfo(context, file)
         }
     }
-    val progress = if (series.totalChapters > 0) {
-        (series.completedChapters.toFloat() / series.totalChapters.toFloat()).coerceIn(0f, 1f)
+
+    val totalPages = (history?.totalPages ?: 0).takeIf { it > 0 } ?: thumbInfo.pageCount
+    val lastPage = history?.lastReadPage ?: 0
+    val isCompleted = history?.isCompleted == true
+    val progress = if (totalPages > 0 && (lastPage > 0 || isCompleted)) {
+        if (isCompleted) 1f else ((lastPage + 1).toFloat() / totalPages.toFloat()).coerceIn(0f, 1f)
     } else {
         0f
     }
 
     Column(
         modifier = Modifier
-            .width(126.dp)
-            .clickable(onClick = onClick)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(0.68f)
-                .clip(RoundedCornerShape(12.dp))
-                .background(CardDark)
-        ) {
-            if (coverModel != null) {
-                AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
-                        .data(coverModel)
-                        .crossfade(true)
-                        .build(),
-                    contentDescription = series.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-
-            if (series.averageScore != null) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(6.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xCC000000))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = "★ ${String.format("%.1f", series.averageScore / 10.0)}",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-
-            // Thin green progress bar at bottom
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .background(Color(0x66000000))
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(progress.coerceAtLeast(0.08f))
-                        .height(3.dp)
-                        .background(UltraGreen)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
-            text = series.title,
-            color = Color.White,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            lineHeight = 16.sp,
-            modifier = Modifier.clickable(onClick = onLongDetails)
-        )
-        Text(
-            text = "${series.completedChapters}/${series.totalChapters} read",
-            color = SubtleText,
-            fontSize = 11.sp,
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-private fun LibraryPosterGridCard(
-    series: MangaSeriesEntity,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val coverModel = remember(series.coverUrl, series.localThumbPath) {
-        when {
-            !series.coverUrl.isNullOrBlank() -> series.coverUrl
-            !series.localThumbPath.isNullOrBlank() -> File(series.localThumbPath)
-            else -> null
-        }
-    }
-    val isAllCompleted = series.totalChapters > 0 && series.completedChapters >= series.totalChapters
-    val progress = if (series.totalChapters > 0) {
-        (series.completedChapters.toFloat() / series.totalChapters.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
-
-    Column(
-        modifier = modifier
             .fillMaxWidth()
+            .padding(2.dp)
             .clickable(onClick = onClick)
     ) {
         Box(
@@ -750,15 +894,16 @@ private fun LibraryPosterGridCard(
                 .fillMaxWidth()
                 .aspectRatio(0.67f)
                 .clip(RoundedCornerShape(10.dp))
-                .background(CardDark)
+                .background(Color(0xFF1A1A1A))
         ) {
-            if (coverModel != null) {
+            val coverPath = thumbInfo.thumbPath
+            if (coverPath != null && File(coverPath).exists()) {
                 AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
-                        .data(coverModel)
+                    model = ImageRequest.Builder(context)
+                        .data(File(coverPath))
                         .crossfade(true)
                         .build(),
-                    contentDescription = series.title,
+                    contentDescription = file.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -769,856 +914,16 @@ private fun LibraryPosterGridCard(
                         .padding(8.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = series.title,
-                        color = SubtleText,
-                        fontSize = 12.sp,
-                        textAlign = TextAlign.Center,
-                        maxLines = 3
+                    Icon(
+                        imageVector = Icons.Filled.Description,
+                        contentDescription = null,
+                        tint = SubtleGray,
+                        modifier = Modifier.size(30.dp)
                     )
                 }
             }
 
-            // Top-right rating badge like screenshot 2 (85%, 87%, etc.)
-            if (series.averageScore != null) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(5.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xCC000000))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = "${series.averageScore}%",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            if (isAllCompleted) {
-                Icon(
-                    imageVector = Icons.Filled.CheckCircle,
-                    contentDescription = "Completed",
-                    tint = UltraGreen,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(5.dp)
-                        .size(18.dp)
-                        .clip(CircleShape)
-                        .background(AmoledBlack)
-                )
-            }
-
-            if (series.lastReadAt > 0L || series.completedChapters > 0) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .background(Color(0x66000000))
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(progress.coerceAtLeast(0.08f))
-                            .height(3.dp)
-                            .background(UltraGreen)
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
-            text = series.title,
-            color = Color.White,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            lineHeight = 16.sp
-        )
-
-        val firstGenre = series.genres.split(",").firstOrNull()?.trim().orEmpty()
-        val subtitle = buildString {
-            if (series.year != null) append(series.year)
-            if (firstGenre.isNotBlank()) {
-                if (isNotEmpty()) append(" · ")
-                append(firstGenre)
-            }
-            if (isEmpty()) {
-                append("${series.totalChapters} files")
-            }
-        }
-        Text(
-            text = subtitle,
-            color = SubtleText,
-            fontSize = 11.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun EmptyFolderState(onPickFolder: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Box(
-            modifier = Modifier
-                .size(84.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(CardDark)
-                .border(1.dp, Color(0xFF2B2B2B), RoundedCornerShape(24.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Filled.FolderOpen,
-                contentDescription = null,
-                tint = UltraGreen,
-                modifier = Modifier.size(42.dp)
-            )
-        }
-        Spacer(modifier = Modifier.height(20.dp))
-        Text(
-            text = "MangaUltra",
-            color = Color.White,
-            fontSize = 26.sp,
-            fontWeight = FontWeight.ExtraBold
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = "Apna downloaded Manga folder select karo jisme .cbz ya .pdf volumes/chapters rakhe hain.",
-            color = SubtleText,
-            fontSize = 14.sp,
-            textAlign = TextAlign.Center,
-            lineHeight = 20.sp
-        )
-        Spacer(modifier = Modifier.height(24.dp))
-        Button(
-            onClick = onPickFolder,
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = CrimsonAccent,
-                contentColor = Color.White
-            ),
-            contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp)
-        ) {
-            Icon(imageVector = Icons.Filled.FolderOpen, contentDescription = null)
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = "Select Manga Folder",
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp
-            )
-        }
-    }
-}
-
-@Composable
-private fun BookmarksSheetContent(
-    bookmarks: List<MangaBookmarkEntity>,
-    onOpenBookmark: (MangaBookmarkEntity) -> Unit,
-    onDeleteBookmark: (MangaBookmarkEntity) -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp)
-            .padding(bottom = 24.dp)
-    ) {
-        Text(
-            text = "Bookmarks (${bookmarks.size})",
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            fontSize = 18.sp,
-            modifier = Modifier.padding(bottom = 12.dp)
-        )
-        if (bookmarks.isEmpty()) {
-            Text(
-                text = "Abhi koi bookmark nahi hai. Reader ke andar 'Add bookmark' tap karke page save kar sakte ho.",
-                color = SubtleText,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(vertical = 16.dp)
-            )
-        } else {
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.height(320.dp)
-            ) {
-                items(bookmarks, key = { it.id }) { bm ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF1F1F1F))
-                            .clickable { onOpenBookmark(bm) }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = bm.seriesTitle,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${bm.chapterTitle} · Page ${bm.pageIndex + 1}/${bm.totalPages.coerceAtLeast(1)}",
-                                color = UltraGreen,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        IconButton(onClick = { onDeleteBookmark(bm) }) {
-                            Icon(
-                                imageVector = Icons.Filled.Delete,
-                                contentDescription = "Delete",
-                                tint = SubtleText,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun MangaDetailScreen(
-    seriesId: String,
-    dao: MangaDao,
-    onOpenChapter: (MangaSeriesEntity, MangaChapterEntity, Int) -> Unit,
-    onBack: () -> Unit
-) {
-    val series by dao.observeSeriesById(seriesId).collectAsState(initial = null)
-    val chapters by dao.observeChaptersForSeries(seriesId).collectAsState(initial = emptyList())
-    val scope = rememberCoroutineScope()
-
-    var showOptionsMenu by remember { mutableStateOf(false) }
-    var showFixMatchDialog by remember { mutableStateOf(false) }
-    var expandSynopsis by remember { mutableStateOf(false) }
-    var sortDescending by remember { mutableStateOf(false) }
-    var selectedRangeIndex by remember { mutableIntStateOf(0) }
-
-    val looksLikeVolumes = remember(chapters) {
-        if (chapters.isEmpty()) {
-            false
-        } else {
-            val volRegex = Regex("\\b(vol\\.?|volume|v\\d+)", RegexOption.IGNORE_CASE)
-            val volCount = chapters.count { volRegex.containsMatchIn(it.fileName) }
-            volCount >= (chapters.size / 2).coerceAtLeast(1)
-        }
-    }
-    var userGridOverride by remember(seriesId) { mutableStateOf<Boolean?>(null) }
-    val showAsVolumeGrid = userGridOverride ?: looksLikeVolumes
-
-    val activeSeries = series
-    val characters: List<AniListCharacter> = remember(activeSeries?.charactersJson) {
-        AniListMangaClient.parseCharactersJson(activeSeries?.charactersJson.orEmpty())
-    }
-
-    // Automatically fetch AniList characters once if metadata exists but characters weren't saved yet
-    LaunchedEffect(activeSeries?.id, activeSeries?.anilistId, activeSeries?.charactersJson) {
-        val s = activeSeries ?: return@LaunchedEffect
-        if (s.charactersJson.isBlank() && s.anilistId != null) {
-            val fetched = AniListMangaClient.fetchCharactersById(s.anilistId)
-            if (fetched.isNotEmpty()) {
-                dao.updateSeriesCharacters(s.id, AniListMangaClient.serializeCharacters(fetched))
-            }
-        }
-    }
-
-    if (activeSeries == null) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(AmoledBlack),
-            contentAlignment = Alignment.Center
-        ) {
-            CircularProgressIndicator(color = UltraGreen)
-        }
-        return
-    }
-
-    val resumeTarget = remember(activeSeries, chapters) {
-        val byLastId = chapters.firstOrNull { it.id == activeSeries.lastReadChapterId }
-        val firstUnread = chapters.firstOrNull { !it.isCompleted }
-        byLastId ?: firstUnread ?: chapters.firstOrNull()
-    }
-
-    // Chapter ranges (0-100, 101-200, etc.) for big chapter lists
-    val chunkSize = 100
-    val rangeCount = remember(chapters.size) {
-        if (chapters.isEmpty()) 0 else ((chapters.size - 1) / chunkSize) + 1
-    }
-    val safeRangeIndex = selectedRangeIndex.coerceIn(0, (rangeCount - 1).coerceAtLeast(0))
-
-    val displayedChapters = remember(chapters, sortDescending, safeRangeIndex, showAsVolumeGrid) {
-        val base = if (!showAsVolumeGrid && chapters.size > chunkSize) {
-            val start = safeRangeIndex * chunkSize
-            val end = minOf(start + chunkSize, chapters.size)
-            chapters.subList(start, end)
-        } else {
-            chapters
-        }
-        if (sortDescending) base.reversed() else base
-    }
-
-    val bannerModel = remember(activeSeries) {
-        when {
-            !activeSeries.bannerUrl.isNullOrBlank() -> activeSeries.bannerUrl
-            !activeSeries.coverUrl.isNullOrBlank() -> activeSeries.coverUrl
-            !activeSeries.localThumbPath.isNullOrBlank() -> File(activeSeries.localThumbPath)
-            else -> null
-        }
-    }
-
-    val posterModel = remember(activeSeries) {
-        when {
-            !activeSeries.coverUrl.isNullOrBlank() -> activeSeries.coverUrl
-            !activeSeries.localThumbPath.isNullOrBlank() -> File(activeSeries.localThumbPath)
-            else -> null
-        }
-    }
-
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(3),
-        contentPadding = PaddingValues(bottom = 32.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier
-            .fillMaxSize()
-            .background(AmoledBlack)
-            .navigationBarsPadding()
-    ) {
-        // Banner + Overlapping Poster + Meta + Primary Start/Resume Button
-        item(span = { GridItemSpan(maxLineSpan) }, key = "detail_hero") {
-            Box(modifier = Modifier.fillMaxWidth()) {
-                if (bannerModel != null) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current)
-                            .data(bannerModel)
-                            .crossfade(true)
-                            .build(),
-                        contentDescription = activeSeries.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(250.dp)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(250.dp)
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color(0x88000000),
-                                        Color(0x44000000),
-                                        AmoledBlack
-                                    )
-                                )
-                            )
-                    )
-                }
-
-                // Top Back & 3-dot Menu
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xAA161616))
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = Color.White
-                        )
-                    }
-
-                    Box {
-                        IconButton(
-                            onClick = { showOptionsMenu = true },
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xAA161616))
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.MoreVert,
-                                contentDescription = "Options",
-                                tint = Color.White
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = showOptionsMenu,
-                            onDismissRequest = { showOptionsMenu = false },
-                            containerColor = Color(0xFF1C1C1C)
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Select / Fix AniList Data", color = Color.White) },
-                                onClick = {
-                                    showOptionsMenu = false
-                                    showFixMatchDialog = true
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Reset Metadata", color = Color(0xFFFF8A80)) },
-                                onClick = {
-                                    showOptionsMenu = false
-                                    scope.launch {
-                                        dao.clearSeriesMetadata(activeSeries.id, activeSeries.folderName)
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
-
-                // Overlapping Cover + Info Column
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 150.dp, start = 14.dp, end = 14.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Bottom
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(114.dp)
-                                .aspectRatio(0.67f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(CardDark)
-                                .border(1.dp, Color(0xFF2B2B2B), RoundedCornerShape(12.dp))
-                        ) {
-                            if (posterModel != null) {
-                                AsyncImage(
-                                    model = ImageRequest.Builder(LocalContext.current)
-                                        .data(posterModel)
-                                        .crossfade(true)
-                                        .build(),
-                                    contentDescription = activeSeries.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.width(14.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Surface(
-                                    color = CrimsonDeep.copy(alpha = 0.85f),
-                                    shape = RoundedCornerShape(6.dp)
-                                ) {
-                                    Text(
-                                        text = "MANGA",
-                                        color = Color(0xFFFFB4BC),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
-                                }
-                                if (activeSeries.averageScore != null) {
-                                    Surface(
-                                        color = PillDark,
-                                        shape = RoundedCornerShape(6.dp)
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Filled.Star,
-                                                contentDescription = null,
-                                                tint = Color(0xFFFFD54F),
-                                                modifier = Modifier.size(12.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(3.dp))
-                                            Text(
-                                                text = String.format("%.1f", activeSeries.averageScore / 10.0),
-                                                color = Color.White,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            Text(
-                                text = activeSeries.title,
-                                color = Color.White,
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                lineHeight = 26.sp
-                            )
-
-                            if (activeSeries.author.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = activeSeries.author,
-                                    color = Color(0xFFC8C8C8),
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            if (activeSeries.genres.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(3.dp))
-                                Text(
-                                    text = activeSeries.genres.replace(", ", " · "),
-                                    color = SubtleText,
-                                    fontSize = 12.sp,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    // Primary Start / Resume Reading Button
-                    if (resumeTarget != null) {
-                        val isResuming = resumeTarget.lastReadPage > 0
-                        Button(
-                            onClick = {
-                                val startPage = if (resumeTarget.isCompleted) 0 else resumeTarget.lastReadPage
-                                onOpenChapter(activeSeries, resumeTarget, startPage)
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = CrimsonAccent,
-                                contentColor = Color.White
-                            ),
-                            contentPadding = PaddingValues(vertical = 14.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.AutoStories,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (isResuming) {
-                                    "Resume · ${resumeTarget.title} (p.${resumeTarget.lastReadPage + 1})"
-                                } else {
-                                    "Start reading"
-                                },
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    // Synopsis
-                    if (activeSeries.description.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Text(
-                            text = activeSeries.description,
-                            color = Color(0xFFBDBDBD),
-                            fontSize = 13.sp,
-                            lineHeight = 19.sp,
-                            maxLines = if (expandSynopsis) Int.MAX_VALUE else 3,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.clickable { expandSynopsis = !expandSynopsis }
-                        )
-                    }
-                }
-            }
-        }
-
-        // Characters Row (Circular Avatars matching screenshot 3)
-        if (characters.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "characters_section") {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "Characters",
-                        color = Color.White,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                    )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        items(characters, key = { it.name }) { character ->
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.width(68.dp)
-                            ) {
-                                AsyncImage(
-                                    model = ImageRequest.Builder(LocalContext.current)
-                                        .data(character.imageUrl)
-                                        .crossfade(true)
-                                        .build(),
-                                    contentDescription = character.name,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(64.dp)
-                                        .clip(CircleShape)
-                                        .background(CardDark)
-                                        .border(1.dp, Color(0xFF2D2D2D), CircleShape)
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = character.name,
-                                    color = Color(0xFFD0D0D0),
-                                    fontSize = 11.sp,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    lineHeight = 14.sp
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Volumes / Chapters Header + Grid/List Toggle + Sort + Range Chips
-        item(span = { GridItemSpan(maxLineSpan) }, key = "chapters_header") {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (showAsVolumeGrid) "Volumes (${chapters.size})" else "Chapters (${chapters.size})",
-                        color = Color.White,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    IconButton(
-                        onClick = { userGridOverride = !showAsVolumeGrid },
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(PillDark)
-                    ) {
-                        Icon(
-                            imageVector = if (showAsVolumeGrid) Icons.Filled.ViewList else Icons.Filled.GridView,
-                            contentDescription = "Switch View",
-                            tint = Color.White,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    IconButton(
-                        onClick = { sortDescending = !sortDescending },
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(PillDark)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.SwapVert,
-                            contentDescription = "Sort",
-                            tint = if (sortDescending) UltraGreen else Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-
-                // Range chips (1-100, 101-200...) for large chapter lists matching screenshot 4
-                if (!showAsVolumeGrid && rangeCount > 1) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(rangeCount) { rangeIdx ->
-                            val startNum = (rangeIdx * chunkSize) + 1
-                            val endNum = minOf((rangeIdx + 1) * chunkSize, chapters.size)
-                            val isSelected = (rangeIdx == safeRangeIndex)
-                            Surface(
-                                onClick = { selectedRangeIndex = rangeIdx },
-                                shape = RoundedCornerShape(20.dp),
-                                color = if (isSelected) Color.White else PillDark
-                            ) {
-                                Text(
-                                    text = "$startNum–$endNum",
-                                    color = if (isSelected) Color.Black else Color(0xFFBDBDBD),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Either 3-Column Volume Cover Grid (One Piece screenshot) OR Clean Chapters List (Dandadan screenshot)
-        if (showAsVolumeGrid) {
-            items(displayedChapters, key = { it.id }) { chapter ->
-                val idx = displayedChapters.indexOf(chapter)
-                val col = idx % 3
-                val startPad = if (col == 0) 14.dp else 0.dp
-                val endPad = if (col == 2) 14.dp else 0.dp
-                VolumeCoverGridCard(
-                    chapter = chapter,
-                    fallbackCover = posterModel,
-                    onClick = {
-                        val startPage = if (chapter.isCompleted) 0 else chapter.lastReadPage
-                        onOpenChapter(activeSeries, chapter, startPage)
-                    },
-                    modifier = Modifier.padding(start = startPad, end = endPad)
-                )
-            }
-        } else {
-            items(
-                items = displayedChapters,
-                span = { GridItemSpan(maxLineSpan) },
-                key = { "row_${it.id}" }
-            ) { chapter ->
-                ChapterListRow(
-                    chapter = chapter,
-                    onOpen = {
-                        val startPage = if (chapter.isCompleted) 0 else chapter.lastReadPage
-                        onOpenChapter(activeSeries, chapter, startPage)
-                    },
-                    onToggleCompleted = {
-                        scope.launch {
-                            val newState = !chapter.isCompleted
-                            val now = System.currentTimeMillis()
-                            dao.markChapterCompleted(chapter.id, newState, now)
-                            val latest = dao.getChaptersForSeriesOnce(activeSeries.id)
-                            val doneCount = latest.count { it.isCompleted }
-                            dao.updateSeriesReadState(
-                                seriesId = activeSeries.id,
-                                lastChapterId = activeSeries.lastReadChapterId ?: chapter.id,
-                                timestamp = activeSeries.lastReadAt.coerceAtLeast(now),
-                                completedCount = doneCount,
-                                totalCount = latest.size
-                            )
-                        }
-                    }
-                )
-            }
-        }
-    }
-
-    if (showFixMatchDialog) {
-        AniListSearchDialog(
-            initialQuery = activeSeries.folderName,
-            onDismiss = { showFixMatchDialog = false },
-            onSelectMatch = { match ->
-                showFixMatchDialog = false
-                scope.launch {
-                    dao.updateSeriesMetadataFull(
-                        seriesId = activeSeries.id,
-                        title = match.title,
-                        coverUrl = match.coverUrl,
-                        bannerUrl = match.bannerUrl,
-                        year = match.year,
-                        description = match.description,
-                        genres = match.genres.joinToString(", "),
-                        author = match.author,
-                        status = match.status,
-                        averageScore = match.averageScore,
-                        anilistId = match.id,
-                        charactersJson = AniListMangaClient.serializeCharacters(match.characters)
-                    )
-                }
-            }
-        )
-    }
-}
-
-@Composable
-private fun VolumeCoverGridCard(
-    chapter: MangaChapterEntity,
-    fallbackCover: Any?,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val coverModel = remember(chapter.thumbPath, fallbackCover) {
-        if (!chapter.thumbPath.isNullOrBlank() && File(chapter.thumbPath).exists()) {
-            File(chapter.thumbPath)
-        } else {
-            fallbackCover
-        }
-    }
-    val progress = if (chapter.totalPages > 0 && (chapter.lastReadPage > 0 || chapter.isCompleted)) {
-        if (chapter.isCompleted) 1f else ((chapter.lastReadPage + 1).toFloat() / chapter.totalPages.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(0.67f)
-                .clip(RoundedCornerShape(10.dp))
-                .background(CardDark)
-        ) {
-            if (coverModel != null) {
-                AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
-                        .data(coverModel)
-                        .crossfade(true)
-                        .build(),
-                    contentDescription = chapter.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-
-            if (chapter.isCompleted) {
+            if (isCompleted) {
                 Icon(
                     imageVector = Icons.Filled.CheckCircle,
                     contentDescription = "Read",
@@ -1628,7 +933,7 @@ private fun VolumeCoverGridCard(
                         .padding(5.dp)
                         .size(20.dp)
                         .clip(CircleShape)
-                        .background(AmoledBlack)
+                        .background(Color.Black)
                 )
             }
 
@@ -1650,28 +955,28 @@ private fun VolumeCoverGridCard(
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(5.dp))
 
         Text(
-            text = chapter.title,
+            text = file.title,
             color = Color.White,
             fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
 
-        val progressText = when {
-            chapter.totalPages > 0 && chapter.lastReadPage > 0 ->
-                "Manga · ${chapter.lastReadPage + 1}/${chapter.totalPages}"
-            chapter.totalPages > 0 ->
-                "${chapter.fileType} · ${chapter.totalPages}p"
+        val subtitle = when {
+            totalPages > 0 && (lastPage > 0 || isCompleted) ->
+                "Manga · ${lastPage + 1}/$totalPages"
+            totalPages > 0 ->
+                "${file.fileType} · ${totalPages}p"
             else ->
-                chapter.fileType
+                file.fileType
         }
         Text(
-            text = progressText,
-            color = if (chapter.isCompleted) UltraGreen else SubtleText,
+            text = subtitle,
+            color = if (isCompleted) UltraGreen else SubtleGray,
             fontSize = 11.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -1680,210 +985,297 @@ private fun VolumeCoverGridCard(
 }
 
 @Composable
-private fun ChapterListRow(
-    chapter: MangaChapterEntity,
-    onOpen: () -> Unit,
-    onToggleCompleted: () -> Unit
+private fun ChapterFileRow(
+    file: LocalMangaFile,
+    history: MangaHistoryEntity?,
+    onClick: () -> Unit
 ) {
+    val totalPages = history?.totalPages ?: 0
+    val lastPage = history?.lastReadPage ?: 0
+    val isCompleted = history?.isCompleted == true
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onOpen)
-            .padding(horizontal = 14.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0xFF1B1B1B))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = chapter.title,
-                    color = if (chapter.isCompleted) Color(0xFF9E9E9E) else Color.White,
-                    fontWeight = FontWeight.Bold,
+                    text = file.title,
+                    color = if (isCompleted) SubtleGray else Color.White,
                     fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(2.dp))
-                val info = buildString {
-                    append(chapter.fileType)
-                    if (chapter.totalPages > 0) {
+                val meta = buildString {
+                    append(file.fileType)
+                    if (totalPages > 0) {
                         append(" · ")
-                        if (chapter.lastReadPage > 0 && !chapter.isCompleted) {
-                            append("Page ${chapter.lastReadPage + 1}/${chapter.totalPages}")
+                        if (lastPage > 0 || isCompleted) {
+                            append("Page ${lastPage + 1}/$totalPages")
                         } else {
-                            append("${chapter.totalPages} pages")
+                            append("$totalPages pages")
                         }
                     }
                 }
                 Text(
-                    text = info,
-                    color = if (chapter.lastReadPage > 0 && !chapter.isCompleted) UltraGreen else SubtleText,
+                    text = meta,
+                    color = if (lastPage > 0 && !isCompleted) UltraGreen else SubtleGray,
                     fontSize = 12.sp
                 )
             }
-
-            IconButton(onClick = onToggleCompleted) {
+            if (isCompleted) {
                 Icon(
-                    imageVector = if (chapter.isCompleted) {
-                        Icons.Filled.CheckCircle
-                    } else {
-                        Icons.Outlined.CheckCircle
-                    },
-                    contentDescription = "Mark Read",
-                    tint = if (chapter.isCompleted) UltraGreen else Color(0xFF555555),
-                    modifier = Modifier.size(24.dp)
+                    imageVector = Icons.Filled.CheckCircle,
+                    contentDescription = "Read",
+                    tint = UltraGreen,
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
-        HorizontalDivider(color = Color(0xFF1A1A1A), thickness = 1.dp)
     }
 }
 
 @Composable
-private fun AniListSearchDialog(
-    initialQuery: String,
-    onDismiss: () -> Unit,
-    onSelectMatch: (AniListMangaMatch) -> Unit
+private fun DirectoryBottomButton(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val scope = rememberCoroutineScope()
-    var query by remember { mutableStateOf(AniListMangaClient.cleanSearchQuery(initialQuery)) }
-    var results by remember { mutableStateOf<List<AniListMangaMatch>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(false) }
+    val tint = when {
+        !enabled -> Color(0xFF555555)
+        active -> AccentBlue
+        else -> Color(0xFFD0D0D0)
+    }
+    Column(
+        modifier = modifier
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = label,
+            color = tint,
+            fontSize = 11.sp,
+            maxLines = 1
+        )
+    }
+}
 
-    fun runSearch() {
-        scope.launch {
-            isLoading = true
-            results = AniListMangaClient.searchManga(query, limit = 10)
-            isLoading = false
+@Composable
+private fun HistoryTabContent(
+    historyList: List<MangaHistoryEntity>,
+    onOpenHistory: (MangaHistoryEntity) -> Unit,
+    onDeleteHistory: (MangaHistoryEntity) -> Unit
+) {
+    val context = LocalContext.current
+    if (historyList.isEmpty()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "Abhi tak koi manga nahi padha gaya. Directory se koi .cbz ya .pdf kholo.",
+                color = SubtleGray,
+                fontSize = 14.sp,
+                textAlign = TextAlign.Center
+            )
         }
+        return
     }
 
-    LaunchedEffect(Unit) {
-        if (query.isNotBlank()) runSearch()
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Color(0xFF161616),
-        titleContentColor = Color.White,
-        title = { Text("Select Manga Data (AniList)", fontWeight = FontWeight.Bold, fontSize = 17.sp) },
-        text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+    LazyColumn(
+        contentPadding = PaddingValues(vertical = 8.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+    ) {
+        items(historyList, key = { it.filePath }) { item ->
+            val progress = if (item.totalPages > 0) {
+                if (item.isCompleted) 1f else ((item.lastReadPage + 1).toFloat() / item.totalPages.toFloat()).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenHistory(item) }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(48.dp)
+                        .height(68.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(TileDark),
+                    contentAlignment = Alignment.Center
                 ) {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        singleLine = true,
-                        placeholder = { Text("Manga name...", color = SubtleText) },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = UltraGreen,
-                            unfocusedBorderColor = Color(0xFF3A3A3A)
-                        ),
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(
-                        onClick = ::runSearch,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(UltraGreen)
-                    ) {
+                    if (!item.thumbPath.isNullOrBlank() && File(item.thumbPath).exists()) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context)
+                                .data(File(item.thumbPath))
+                                .crossfade(true)
+                                .build(),
+                            contentDescription = item.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
                         Icon(
-                            imageVector = Icons.Filled.Search,
-                            contentDescription = "Search",
-                            tint = Color.Black
+                            imageVector = Icons.Filled.Description,
+                            contentDescription = null,
+                            tint = SubtleGray
                         )
                     }
                 }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                when {
-                    isLoading -> {
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.title,
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = item.folderName,
+                        color = SubtleGray,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (item.totalPages > 0) {
+                            "Page ${item.lastReadPage + 1} / ${item.totalPages}"
+                        } else {
+                            item.fileType
+                        },
+                        color = if (item.isCompleted) UltraGreen else AccentBlue,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    if (progress > 0f) {
+                        Spacer(modifier = Modifier.height(4.dp))
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(180.dp),
-                            contentAlignment = Alignment.Center
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(Color(0xFF2D2D2D))
                         ) {
-                            CircularProgressIndicator(color = UltraGreen)
-                        }
-                    }
-
-                    results.isEmpty() -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(120.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("Koi result nahi mila. Naam thoda simple likh kar search karo.", color = SubtleText, fontSize = 13.sp, textAlign = TextAlign.Center)
-                        }
-                    }
-
-                    else -> {
-                        LazyColumn(
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.height(280.dp)
-                        ) {
-                            items(results, key = { it.id }) { match ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(Color(0xFF222222))
-                                        .clickable { onSelectMatch(match) }
-                                        .padding(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    AsyncImage(
-                                        model = match.coverUrl,
-                                        contentDescription = match.title,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .width(44.dp)
-                                            .height(64.dp)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(CardDark)
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = match.title,
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 14.sp,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        val meta = listOfNotNull(
-                                            match.year?.toString(),
-                                            match.status.takeIf { it.isNotBlank() },
-                                            match.averageScore?.let { "${it}%" }
-                                        ).joinToString(" · ")
-                                        if (meta.isNotBlank()) {
-                                            Text(text = meta, color = SubtleText, fontSize = 11.sp)
-                                        }
-                                    }
-                                }
-                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(progress)
+                                    .height(3.dp)
+                                    .background(UltraGreen)
+                            )
                         }
                     }
                 }
+                IconButton(onClick = { onDeleteHistory(item) }) {
+                    Icon(
+                        imageVector = Icons.Filled.Delete,
+                        contentDescription = "Remove",
+                        tint = SubtleGray,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close", color = Color.White)
-            }
+            HorizontalDivider(color = DividerDark, thickness = 1.dp)
         }
-    )
+    }
+}
+
+@Composable
+private fun BookmarkTabContent(
+    bookmarks: List<MangaBookmarkEntity>,
+    onOpenBookmark: (MangaBookmarkEntity) -> Unit,
+    onDeleteBookmark: (MangaBookmarkEntity) -> Unit
+) {
+    if (bookmarks.isEmpty()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "Abhi koi bookmark nahi hai. Reader ke andar 'Add bookmark' tap karke koi bhi page save kar sakte ho.",
+                color = SubtleGray,
+                fontSize = 14.sp,
+                textAlign = TextAlign.Center
+            )
+        }
+        return
+    }
+
+    LazyColumn(
+        contentPadding = PaddingValues(vertical = 8.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+    ) {
+        items(bookmarks, key = { it.id }) { bm ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenBookmark(bm) }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Bookmark,
+                    contentDescription = null,
+                    tint = UltraGreen,
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(modifier = Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = bm.title,
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Page ${bm.pageIndex + 1} / ${bm.totalPages.coerceAtLeast(1)}",
+                        color = AccentBlue,
+                        fontSize = 12.sp
+                    )
+                }
+                IconButton(onClick = { onDeleteBookmark(bm) }) {
+                    Icon(
+                        imageVector = Icons.Filled.Delete,
+                        contentDescription = "Delete bookmark",
+                        tint = SubtleGray,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            HorizontalDivider(color = DividerDark, thickness = 1.dp)
+        }
+    }
 }
