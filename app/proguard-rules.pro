@@ -1,0 +1,1 @@
+# MangaUltra ProGuard rules
