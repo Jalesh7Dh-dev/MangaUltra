@@ -1,6 +1,7 @@
 package com.mangaultra.app.data
 
 import android.content.Context
+import android.os.Environment
 
 enum class ReadingMode(val label: String) {
     STANDARD("Standard"),
@@ -21,10 +22,6 @@ class MangaPrefs(context: Context) {
 
     private val prefs = context.getSharedPreferences("manga_ultra_prefs", Context.MODE_PRIVATE)
 
-    var libraryTreeUri: String?
-        get() = prefs.getString(KEY_LIBRARY_URI, null)
-        set(value) = prefs.edit().putString(KEY_LIBRARY_URI, value).apply()
-
     var defaultReadingMode: ReadingMode
         get() {
             val saved = prefs.getString(KEY_READING_MODE, ReadingMode.RTL.name)
@@ -33,8 +30,8 @@ class MangaPrefs(context: Context) {
         }
         set(value) = prefs.edit().putString(KEY_READING_MODE, value.name).apply()
 
-    fun getReadingModeForSeries(seriesId: String): ReadingMode {
-        val saved = prefs.getString("$KEY_SERIES_MODE_PREFIX$seriesId", null)
+    fun getReadingModeForFolder(folderPath: String): ReadingMode {
+        val saved = prefs.getString("$KEY_FOLDER_MODE_PREFIX$folderPath", null)
         return if (saved != null) {
             runCatching { ReadingMode.valueOf(saved) }.getOrDefault(defaultReadingMode)
         } else {
@@ -42,9 +39,13 @@ class MangaPrefs(context: Context) {
         }
     }
 
-    fun setReadingModeForSeries(seriesId: String, mode: ReadingMode) {
-        prefs.edit().putString("$KEY_SERIES_MODE_PREFIX$seriesId", mode.name).apply()
+    fun setReadingModeForFolder(folderPath: String, mode: ReadingMode) {
+        prefs.edit().putString("$KEY_FOLDER_MODE_PREFIX$folderPath", mode.name).apply()
     }
+
+    var progressBarRtl: Boolean
+        get() = prefs.getBoolean(KEY_PROGRESS_BAR_RTL, false)
+        set(value) = prefs.edit().putBoolean(KEY_PROGRESS_BAR_RTL, value).apply()
 
     var volumeKeyNavigation: Boolean
         get() = prefs.getBoolean(KEY_VOLUME_KEYS, true)
@@ -70,6 +71,30 @@ class MangaPrefs(context: Context) {
         get() = prefs.getFloat(KEY_AUTO_SCROLL_SPEED, 1.0f).coerceIn(0.3f, 3.0f)
         set(value) = prefs.edit().putFloat(KEY_AUTO_SCROLL_SPEED, value.coerceIn(0.3f, 3.0f)).apply()
 
+    var lastDirectoryPath: String
+        get() = prefs.getString(
+            KEY_LAST_DIRECTORY,
+            Environment.getExternalStorageDirectory().absolutePath
+        ) ?: Environment.getExternalStorageDirectory().absolutePath
+        set(value) = prefs.edit().putString(KEY_LAST_DIRECTORY, value).apply()
+
+    var favoriteFolders: Set<String>
+        get() = prefs.getStringSet(KEY_FAVORITE_FOLDERS, emptySet())?.toSet() ?: emptySet()
+        set(value) = prefs.edit().putStringSet(KEY_FAVORITE_FOLDERS, value).apply()
+
+    fun toggleFavoriteFolder(path: String): Boolean {
+        val current = favoriteFolders.toMutableSet()
+        val added = if (current.contains(path)) {
+            current.remove(path)
+            false
+        } else {
+            current.add(path)
+            true
+        }
+        favoriteFolders = current
+        return added
+    }
+
     fun getColorFilter(): ReaderColorFilter {
         return ReaderColorFilter(
             enabled = prefs.getBoolean(KEY_CF_ENABLED, false),
@@ -91,15 +116,17 @@ class MangaPrefs(context: Context) {
     }
 
     companion object {
-        private const val KEY_LIBRARY_URI = "library_tree_uri"
         private const val KEY_READING_MODE = "reading_mode"
-        private const val KEY_SERIES_MODE_PREFIX = "series_mode_"
+        private const val KEY_FOLDER_MODE_PREFIX = "folder_mode_"
+        private const val KEY_PROGRESS_BAR_RTL = "progress_bar_rtl"
         private const val KEY_VOLUME_KEYS = "volume_key_navigation"
         private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
         private const val KEY_AUTO_NEXT = "auto_next_chapter"
         private const val KEY_TAP_ZONES = "tap_zone_navigation"
         private const val KEY_ALWAYS_SHOW_BAR = "always_show_progress_bar"
         private const val KEY_AUTO_SCROLL_SPEED = "auto_scroll_speed"
+        private const val KEY_LAST_DIRECTORY = "last_directory_path"
+        private const val KEY_FAVORITE_FOLDERS = "favorite_folders"
         private const val KEY_CF_ENABLED = "cf_enabled"
         private const val KEY_CF_BRIGHTNESS = "cf_brightness"
         private const val KEY_CF_WARMTH = "cf_warmth"
