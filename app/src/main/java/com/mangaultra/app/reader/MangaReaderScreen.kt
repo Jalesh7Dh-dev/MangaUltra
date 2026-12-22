@@ -7,7 +7,6 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
-import android.net.Uri
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
@@ -53,16 +52,15 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -114,11 +112,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mangaultra.app.data.LocalMangaFile
 import com.mangaultra.app.data.MangaBookmarkEntity
-import com.mangaultra.app.data.MangaChapterEntity
 import com.mangaultra.app.data.MangaDao
+import com.mangaultra.app.data.MangaHistoryEntity
 import com.mangaultra.app.data.MangaPrefs
-import com.mangaultra.app.data.MangaSeriesEntity
+import com.mangaultra.app.data.OfflineMangaFiles
 import com.mangaultra.app.data.ReaderColorFilter
 import com.mangaultra.app.data.ReadingMode
 import kotlinx.coroutines.delay
@@ -126,19 +125,19 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MangaReaderScreen(
-    series: MangaSeriesEntity,
-    chapter: MangaChapterEntity,
-    chapters: List<MangaChapterEntity>,
+    file: LocalMangaFile,
+    siblingFiles: List<LocalMangaFile>,
     initialPage: Int,
     dao: MangaDao,
     prefs: MangaPrefs,
     volumeKeyEvents: Flow<Int>,
-    onOpenChapter: (MangaChapterEntity, Int) -> Unit,
+    onOpenFile: (LocalMangaFile, Int) -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -146,9 +145,10 @@ fun MangaReaderScreen(
     val configuration = LocalConfiguration.current
     val scope = rememberCoroutineScope()
 
-    var readingMode by remember(series.id) {
-        mutableStateOf(prefs.getReadingModeForSeries(series.id))
+    var readingMode by remember(file.folderPath) {
+        mutableStateOf(prefs.getReadingModeForFolder(file.folderPath))
     }
+    var progressBarRtl by remember { mutableStateOf(prefs.progressBarRtl) }
     var colorFilter by remember { mutableStateOf(prefs.getColorFilter()) }
     var keepScreenOn by remember { mutableStateOf(prefs.keepScreenOn) }
     var volumeKeyNav by remember { mutableStateOf(prefs.volumeKeyNavigation) }
@@ -157,28 +157,29 @@ fun MangaReaderScreen(
     var alwaysShowProgressBar by remember { mutableStateOf(prefs.alwaysShowProgressBar) }
     var autoScrollSpeed by remember { mutableFloatStateOf(prefs.autoScrollSpeed) }
 
-    var pageSource by remember(chapter.id) { mutableStateOf<MangaPageSource?>(null) }
-    var pageCount by remember(chapter.id) { mutableIntStateOf(chapter.totalPages) }
-    var isLoading by remember(chapter.id) { mutableStateOf(true) }
-    var loadError by remember(chapter.id) { mutableStateOf<String?>(null) }
+    var pageSource by remember(file.filePath) { mutableStateOf<MangaPageSource?>(null) }
+    var pageCount by remember(file.filePath) { mutableIntStateOf(0) }
+    var cachedThumbPath by remember(file.filePath) { mutableStateOf<String?>(null) }
+    var isLoading by remember(file.filePath) { mutableStateOf(true) }
+    var loadError by remember(file.filePath) { mutableStateOf<String?>(null) }
 
-    var currentPage by remember(chapter.id) { mutableIntStateOf(initialPage.coerceAtLeast(0)) }
+    var currentPage by remember(file.filePath) { mutableIntStateOf(initialPage.coerceAtLeast(0)) }
     var showTopHud by remember { mutableStateOf(false) }
     var showReaderMenuSheet by remember { mutableStateOf(false) }
     var showColorFilterSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var isAutoScrolling by remember { mutableStateOf(false) }
-    var jumpRequest by remember(chapter.id) { mutableStateOf<Pair<Int, Int>?>(null) }
+    var jumpRequest by remember(file.filePath) { mutableStateOf<Pair<Int, Int>?>(null) }
 
-    val chapterBookmarks by dao.observeBookmarksForChapter(chapter.id)
+    val fileBookmarks by dao.observeBookmarksForFile(file.filePath)
         .collectAsState(initial = emptyList())
-    val isCurrentPageBookmarked = chapterBookmarks.any { it.pageIndex == currentPage }
+    val isCurrentPageBookmarked = fileBookmarks.any { it.pageIndex == currentPage }
 
-    val currentChapterIndex = remember(chapters, chapter.id) {
-        chapters.indexOfFirst { it.id == chapter.id }
+    val currentIndex = remember(siblingFiles, file.filePath) {
+        siblingFiles.indexOfFirst { it.filePath == file.filePath }
     }
-    val prevChapter = chapters.getOrNull(currentChapterIndex - 1)
-    val nextChapter = chapters.getOrNull(currentChapterIndex + 1)
+    val prevFile = siblingFiles.getOrNull(currentIndex - 1)
+    val nextFile = siblingFiles.getOrNull(currentIndex + 1)
 
     DisposableEffect(keepScreenOn, activity) {
         if (keepScreenOn) {
@@ -197,11 +198,17 @@ fun MangaReaderScreen(
         }
     }
 
-    DisposableEffect(chapter.id) {
+    LaunchedEffect(file.filePath) {
+        val existing = dao.getHistoryByPath(file.filePath)
+        cachedThumbPath = existing?.thumbPath
+            ?: OfflineMangaFiles.getOrCreateThumbInfo(context, file).thumbPath
+    }
+
+    DisposableEffect(file.filePath) {
         val source = MangaPageSource(
             context = context,
-            fileUri = Uri.parse(chapter.fileUri),
-            fileType = chapter.fileType
+            filePath = file.filePath,
+            fileType = file.fileType
         )
         pageSource = source
         isLoading = true
@@ -231,27 +238,26 @@ fun MangaReaderScreen(
         }
     }
 
-    LaunchedEffect(currentPage, pageCount, chapter.id) {
+    LaunchedEffect(currentPage, pageCount, file.filePath, cachedThumbPath) {
         if (pageCount <= 0) return@LaunchedEffect
         val clamped = currentPage.coerceIn(0, pageCount - 1)
         pageSource?.preloadAround(clamped)
-        val completed = clamped >= (pageCount - 1)
-        val now = System.currentTimeMillis()
-        dao.updateChapterProgress(
-            chapterId = chapter.id,
-            page = clamped,
-            totalPages = pageCount,
-            completed = completed || chapter.isCompleted,
-            timestamp = now
-        )
-        val allChapters = dao.getChaptersForSeriesOnce(series.id)
-        val completedCount = allChapters.count { it.isCompleted || (it.id == chapter.id && completed) }
-        dao.updateSeriesReadState(
-            seriesId = series.id,
-            lastChapterId = chapter.id,
-            timestamp = now,
-            completedCount = completedCount,
-            totalCount = allChapters.size
+        val existing = dao.getHistoryByPath(file.filePath)
+        val completed = clamped >= (pageCount - 1) || (existing?.isCompleted == true)
+        dao.upsertHistory(
+            MangaHistoryEntity(
+                filePath = file.filePath,
+                fileName = file.fileName,
+                title = file.title,
+                folderPath = file.folderPath,
+                folderName = file.folderName,
+                fileType = file.fileType,
+                lastReadPage = clamped,
+                totalPages = pageCount,
+                isCompleted = completed,
+                lastReadAt = System.currentTimeMillis(),
+                thumbPath = cachedThumbPath ?: existing?.thumbPath
+            )
         )
     }
 
@@ -267,11 +273,10 @@ fun MangaReaderScreen(
         val next = currentPage + delta
         if (next in 0 until pageCount) {
             requestJumpToPage(next)
-        } else if (next >= pageCount && autoNextChapter && nextChapter != null) {
-            onOpenChapter(nextChapter, 0)
-        } else if (next < 0 && prevChapter != null) {
-            val prevStart = (prevChapter.totalPages - 1).coerceAtLeast(0)
-            onOpenChapter(prevChapter, prevStart)
+        } else if (next >= pageCount && autoNextChapter && nextFile != null) {
+            onOpenFile(nextFile, 0)
+        } else if (next < 0 && prevFile != null) {
+            onOpenFile(prevFile, 0)
         }
     }
 
@@ -315,10 +320,10 @@ fun MangaReaderScreen(
             isLoading -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = Color(0xFF22C55E))
+                        CircularProgressIndicator(color = Color(0xFF4FA3E3))
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
-                            text = "Loading ${chapter.title}...",
+                            text = "Opening ${file.title}...",
                             color = Color(0xFFB3B3B3),
                             fontSize = 14.sp
                         )
@@ -343,7 +348,7 @@ fun MangaReaderScreen(
                         Spacer(modifier = Modifier.height(16.dp))
                         Button(
                             onClick = onBack,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF22C55E))
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4FA3E3))
                         ) {
                             Text("Wapas Jao", color = Color.Black, fontWeight = FontWeight.Bold)
                         }
@@ -491,8 +496,8 @@ fun MangaReaderScreen(
                                     onTapZone = ::handleTapZone
                                 )
                             }
-                            if (nextChapter != null) {
-                                item(key = "next_chapter_footer") {
+                            if (nextFile != null) {
+                                item(key = "next_file_footer") {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -501,7 +506,7 @@ fun MangaReaderScreen(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Button(
-                                            onClick = { onOpenChapter(nextChapter, 0) },
+                                            onClick = { onOpenFile(nextFile, 0) },
                                             shape = RoundedCornerShape(14.dp),
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = Color(0xFF22C55E),
@@ -510,7 +515,7 @@ fun MangaReaderScreen(
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Text(
-                                                text = "Next: ${nextChapter.title}",
+                                                text = "Next: ${nextFile.title}",
                                                 fontWeight = FontWeight.Bold,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
@@ -544,7 +549,7 @@ fun MangaReaderScreen(
             }
         }
 
-        // Top HUD (Back, Title, Reader Options Sheet trigger)
+        // Top HUD
         AnimatedVisibility(
             visible = showTopHud,
             enter = fadeIn() + slideInVertically { -it },
@@ -572,7 +577,7 @@ fun MangaReaderScreen(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = series.title,
+                        text = file.title,
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
@@ -580,15 +585,15 @@ fun MangaReaderScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${chapter.title} · ${readingMode.label}",
+                        text = "${file.folderName} · ${readingMode.label}",
                         color = Color(0xFFBDBDBD),
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                if (prevChapter != null) {
-                    IconButton(onClick = { onOpenChapter(prevChapter, 0) }) {
+                if (prevFile != null) {
+                    IconButton(onClick = { onOpenFile(prevFile, 0) }) {
                         Icon(
                             imageVector = Icons.Filled.SkipPrevious,
                             contentDescription = "Previous",
@@ -596,8 +601,8 @@ fun MangaReaderScreen(
                         )
                     }
                 }
-                if (nextChapter != null) {
-                    IconButton(onClick = { onOpenChapter(nextChapter, 0) }) {
+                if (nextFile != null) {
+                    IconButton(onClick = { onOpenFile(nextFile, 0) }) {
                         Icon(
                             imageVector = Icons.Filled.SkipNext,
                             contentDescription = "Next",
@@ -615,7 +620,7 @@ fun MangaReaderScreen(
             }
         }
 
-        // Auto-scroll floating stop/speed control pill
+        // Auto-scroll floating speed/stop pill
         AnimatedVisibility(
             visible = isAutoScrolling,
             enter = fadeIn(),
@@ -635,7 +640,7 @@ fun MangaReaderScreen(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = "${String.format("%.1f", autoScrollSpeed)}x",
+                        text = "${String.format(Locale.US, "%.1f", autoScrollSpeed)}x",
                         color = Color(0xFF22C55E),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
@@ -667,10 +672,10 @@ fun MangaReaderScreen(
             }
         }
 
-        // End of chapter floating Next pill
-        if (pageCount > 0 && currentPage == pageCount - 1 && nextChapter != null && readingMode != ReadingMode.WEBTOON) {
+        // End of file floating Next pill
+        if (pageCount > 0 && currentPage == pageCount - 1 && nextFile != null && readingMode != ReadingMode.WEBTOON) {
             Surface(
-                onClick = { onOpenChapter(nextChapter, 0) },
+                onClick = { onOpenFile(nextFile, 0) },
                 color = Color(0xEE181818),
                 shape = RoundedCornerShape(24.dp),
                 modifier = Modifier
@@ -684,7 +689,7 @@ fun MangaReaderScreen(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                 ) {
                     Text(
-                        text = "Next: ${nextChapter.title}",
+                        text = "Next: ${nextFile.title}",
                         color = Color.White,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -702,7 +707,7 @@ fun MangaReaderScreen(
             }
         }
 
-        // Bottom Fast Page-Flip Progress Bar (Always visible when enabled, or whenever HUD is open)
+        // Bottom Fast Page-Flip Progress Bar (Supports Both L->R and R->L!)
         AnimatedVisibility(
             visible = pageCount > 0 && (alwaysShowProgressBar || showTopHud),
             enter = fadeIn() + slideInVertically { it },
@@ -712,15 +717,22 @@ fun MangaReaderScreen(
             FastPageScrubBar(
                 currentPage = currentPage,
                 pageCount = pageCount,
-                isRtl = (readingMode == ReadingMode.RTL),
-                showQuickMenuIcon = showTopHud,
+                isBarRtl = progressBarRtl,
+                showControls = showTopHud,
                 onScrubPage = { target -> requestJumpToPage(target) },
+                onToggleDirection = {
+                    val nextRtl = !progressBarRtl
+                    progressBarRtl = nextRtl
+                    prefs.progressBarRtl = nextRtl
+                    val label = if (nextRtl) "Progress bar: Right → Left" else "Progress bar: Left → Right"
+                    Toast.makeText(context, label, Toast.LENGTH_SHORT).show()
+                },
                 onOpenMenu = { showReaderMenuSheet = true }
             )
         }
     }
 
-    // Main Reader Bottom Sheet (Matches user screenshot layout)
+    // Main Reader Bottom Sheet
     if (showReaderMenuSheet) {
         ModalBottomSheet(
             onDismissRequest = { showReaderMenuSheet = false },
@@ -730,16 +742,21 @@ fun MangaReaderScreen(
         ) {
             ReaderOptionsSheetContent(
                 selectedMode = readingMode,
+                progressBarRtl = progressBarRtl,
                 isBookmarked = isCurrentPageBookmarked,
                 isAutoScrolling = isAutoScrolling,
                 isColorFilterActive = colorFilter.enabled,
                 onSelectMode = { mode ->
                     readingMode = mode
-                    prefs.setReadingModeForSeries(series.id, mode)
+                    prefs.setReadingModeForFolder(file.folderPath, mode)
+                },
+                onSetProgressBarRtl = { rtl ->
+                    progressBarRtl = rtl
+                    prefs.progressBarRtl = rtl
                 },
                 onToggleBookmark = {
                     scope.launch {
-                        val bmId = "${chapter.id}#$currentPage"
+                        val bmId = "${file.filePath}#$currentPage"
                         val existing = dao.getBookmark(bmId)
                         if (existing != null) {
                             dao.deleteBookmark(bmId)
@@ -748,10 +765,10 @@ fun MangaReaderScreen(
                             dao.upsertBookmark(
                                 MangaBookmarkEntity(
                                     id = bmId,
-                                    seriesId = series.id,
-                                    seriesTitle = series.title,
-                                    chapterId = chapter.id,
-                                    chapterTitle = chapter.title,
+                                    filePath = file.filePath,
+                                    title = file.title,
+                                    folderPath = file.folderPath,
+                                    fileType = file.fileType,
                                     pageIndex = currentPage,
                                     totalPages = pageCount,
                                     createdAt = System.currentTimeMillis()
@@ -773,7 +790,7 @@ fun MangaReaderScreen(
                     scope.launch {
                         val ok = pageSource?.savePageToGallery(
                             pageIndex = currentPage,
-                            baseName = "${series.title}_${chapter.title}"
+                            baseName = file.title
                         ) ?: false
                         val msg = if (ok) {
                             "Page ${currentPage + 1} Pictures/MangaUltra me save ho gaya!"
@@ -787,7 +804,7 @@ fun MangaReaderScreen(
                     scope.launch {
                         val intent = pageSource?.createShareIntent(
                             pageIndex = currentPage,
-                            baseName = "${series.title}_${chapter.title}"
+                            baseName = file.title
                         )
                         if (intent != null) {
                             context.startActivity(Intent.createChooser(intent, "Share manga page"))
@@ -845,12 +862,17 @@ fun MangaReaderScreen(
             contentColor = Color.White
         ) {
             ReaderAdvancedSettingsContent(
+                progressBarRtl = progressBarRtl,
                 volumeKeys = volumeKeyNav,
                 keepScreenOn = keepScreenOn,
                 autoNext = autoNextChapter,
                 tapZones = tapZoneNav,
                 alwaysShowBar = alwaysShowProgressBar,
                 autoScrollSpeed = autoScrollSpeed,
+                onProgressBarRtlChange = {
+                    progressBarRtl = it
+                    prefs.progressBarRtl = it
+                },
                 onVolumeKeysChange = {
                     volumeKeyNav = it
                     prefs.volumeKeyNavigation = it
@@ -884,9 +906,10 @@ fun MangaReaderScreen(
 private fun FastPageScrubBar(
     currentPage: Int,
     pageCount: Int,
-    isRtl: Boolean,
-    showQuickMenuIcon: Boolean,
+    isBarRtl: Boolean,
+    showControls: Boolean,
     onScrubPage: (Int) -> Unit,
+    onToggleDirection: () -> Unit,
     onOpenMenu: () -> Unit
 ) {
     var isDragging by remember { mutableStateOf(false) }
@@ -898,7 +921,7 @@ private fun FastPageScrubBar(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Floating page badge (e.g. "1 / 176") right above bottom bar
+        // Floating page counter (e.g. "1 / 176") right above bottom bar
         Box(
             modifier = Modifier
                 .padding(bottom = 4.dp)
@@ -914,16 +937,46 @@ private fun FastPageScrubBar(
             )
         }
 
-        // Bottom dark scrub dock
+        // Bottom fast page-flip scrub dock
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(Color(0xEE1A1A1A))
                 .navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 4.dp),
+                .padding(horizontal = 12.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val sliderVisualValue = if (isRtl) {
+            if (showControls) {
+                Surface(
+                    onClick = onToggleDirection,
+                    color = Color(0xFF2B2B2B),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.SwapHoriz,
+                            contentDescription = "Flip progress bar direction",
+                            tint = Color(0xFF7CC6FE),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                            text = if (isBarRtl) "R→L" else "L→R",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+            }
+
+            val sliderVisualValue = if (pageCount <= 1) {
+                0f
+            } else if (isBarRtl) {
                 (maxIdx - displayPage).toFloat()
             } else {
                 displayPage.toFloat()
@@ -931,9 +984,11 @@ private fun FastPageScrubBar(
 
             Slider(
                 value = sliderVisualValue.coerceIn(0f, maxIdx.toFloat()),
+                enabled = pageCount > 1,
                 onValueChange = { raw ->
+                    if (pageCount <= 1) return@Slider
                     isDragging = true
-                    val mapped = if (isRtl) (maxIdx - raw.roundToInt()) else raw.roundToInt()
+                    val mapped = if (isBarRtl) (maxIdx - raw.roundToInt()) else raw.roundToInt()
                     val clamped = mapped.coerceIn(0, pageCount - 1)
                     dragValue = clamped.toFloat()
                     onScrubPage(clamped)
@@ -944,13 +999,13 @@ private fun FastPageScrubBar(
                 valueRange = 0f..maxIdx.toFloat(),
                 colors = SliderDefaults.colors(
                     thumbColor = Color(0xFF7CC6FE),
-                    activeTrackColor = if (isRtl) Color(0xFF4A4A4A) else Color(0xFF7CC6FE),
-                    inactiveTrackColor = if (isRtl) Color(0xFF7CC6FE) else Color(0xFF4A4A4A)
+                    activeTrackColor = if (isBarRtl) Color(0xFF4A4A4A) else Color(0xFF7CC6FE),
+                    inactiveTrackColor = if (isBarRtl) Color(0xFF7CC6FE) else Color(0xFF4A4A4A)
                 ),
                 modifier = Modifier.weight(1f)
             )
 
-            if (showQuickMenuIcon) {
+            if (showControls) {
                 Spacer(modifier = Modifier.width(4.dp))
                 IconButton(
                     onClick = onOpenMenu,
@@ -958,7 +1013,7 @@ private fun FastPageScrubBar(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Settings,
-                        contentDescription = "Menu",
+                        contentDescription = "Reader Menu",
                         tint = Color.White,
                         modifier = Modifier.size(20.dp)
                     )
@@ -1090,7 +1145,7 @@ private fun ZoomableMangaPage(
             )
         } else if (isLoading) {
             CircularProgressIndicator(
-                color = Color(0xFF22C55E),
+                color = Color(0xFF4FA3E3),
                 strokeWidth = 2.dp,
                 modifier = Modifier.size(28.dp)
             )
@@ -1107,10 +1162,12 @@ private fun ZoomableMangaPage(
 @Composable
 private fun ReaderOptionsSheetContent(
     selectedMode: ReadingMode,
+    progressBarRtl: Boolean,
     isBookmarked: Boolean,
     isAutoScrolling: Boolean,
     isColorFilterActive: Boolean,
     onSelectMode: (ReadingMode) -> Unit,
+    onSetProgressBarRtl: (Boolean) -> Unit,
     onToggleBookmark: () -> Unit,
     onToggleAutoScroll: () -> Unit,
     onSavePage: () -> Unit,
@@ -1131,7 +1188,7 @@ private fun ReaderOptionsSheetContent(
             color = Color.White,
             fontWeight = FontWeight.Bold,
             fontSize = 17.sp,
-            modifier = Modifier.padding(bottom = 14.dp)
+            modifier = Modifier.padding(bottom = 12.dp)
         )
 
         Row(
@@ -1168,16 +1225,46 @@ private fun ReaderOptionsSheetContent(
             )
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
         Text(
             text = "The chosen configuration will be remembered for this manga",
             color = Color(0xFFB3B3B3),
             fontSize = 12.sp
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        // Progress Bar Direction Selector (Left -> Right OR Right -> Left)
+        Spacer(modifier = Modifier.height(14.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF222222))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Progress bar",
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+            DirectionChip(
+                text = "Left → Right",
+                selected = !progressBarRtl,
+                onClick = { onSetProgressBarRtl(false) }
+            )
+            DirectionChip(
+                text = "Right → Left",
+                selected = progressBarRtl,
+                onClick = { onSetProgressBarRtl(true) }
+            )
+        }
 
-        // 2 x 3 Action Grid matching screenshot
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // 2 x 3 Action Grid
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1240,440 +1327,3 @@ private fun ReaderOptionsSheetContent(
         }
 
         Spacer(modifier = Modifier.height(10.dp))
-
-        // Bottom Settings Card
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF222222))
-                .clickable(onClick = onOpenSettings)
-                .padding(horizontal = 18.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Settings,
-                contentDescription = "Settings",
-                tint = Color.White,
-                modifier = Modifier.size(24.dp)
-            )
-            Spacer(modifier = Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Settings",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp
-                )
-                Text(
-                    text = "Advanced reader options",
-                    color = Color(0xFFB3B3B3),
-                    fontSize = 12.sp
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF2F2F2F)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReadModeTile(
-    label: String,
-    mode: ReadingMode,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val borderColor = if (selected) Color.White else Color(0xFF3A3A3A)
-    val borderWidth = if (selected) 2.5.dp else 1.dp
-
-    Column(
-        modifier = modifier.clickable(onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF2A2A2A))
-                .border(borderWidth, borderColor, RoundedCornerShape(18.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            // Subtle page preview shape behind arrow
-            when (mode) {
-                ReadingMode.STANDARD, ReadingMode.RTL -> {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(46.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Color(0xFF474747))
-                        )
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(46.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Color(0xFF474747))
-                        )
-                    }
-                }
-                ReadingMode.VERTICAL -> {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(Color(0xFF474747))
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(Color(0xFF474747))
-                        )
-                    }
-                }
-                ReadingMode.WEBTOON -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 16.dp)
-                            .background(Color(0xFF474747))
-                    )
-                }
-            }
-
-            val arrowIcon = when (mode) {
-                ReadingMode.STANDARD -> Icons.AutoMirrored.Filled.ArrowForward
-                ReadingMode.RTL -> Icons.AutoMirrored.Filled.ArrowBack
-                ReadingMode.VERTICAL, ReadingMode.WEBTOON -> Icons.Filled.ArrowDownward
-            }
-            Icon(
-                imageVector = arrowIcon,
-                contentDescription = label,
-                tint = Color.White,
-                modifier = Modifier.size(30.dp)
-            )
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = label,
-            color = if (selected) Color.White else Color(0xFFBDBDBD),
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            fontSize = 12.sp,
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-private fun SheetGridAction(
-    icon: ImageVector,
-    label: String,
-    highlighted: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier
-            .height(92.dp)
-            .background(Color(0xFF222222))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = if (highlighted) Color(0xFF22C55E) else Color.White,
-            modifier = Modifier.size(24.dp)
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = label,
-            color = if (highlighted) Color(0xFF22C55E) else Color.White,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            textAlign = TextAlign.Center,
-            lineHeight = 15.sp,
-            maxLines = 2
-        )
-    }
-}
-
-@Composable
-private fun ColorFilterSheetContent(
-    filter: ReaderColorFilter,
-    onFilterChange: (ReaderColorFilter) -> Unit,
-    onClose: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 24.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Color filter",
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp,
-                modifier = Modifier.weight(1f)
-            )
-            Switch(
-                checked = filter.enabled,
-                onCheckedChange = { onFilterChange(filter.copy(enabled = it)) },
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.Black,
-                    checkedTrackColor = Color(0xFF22C55E)
-                )
-            )
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Text(
-            text = "Brightness (${(filter.brightness * 100).roundToInt()}%)",
-            color = Color(0xFFD0D0D0),
-            fontSize = 13.sp
-        )
-        Slider(
-            value = filter.brightness,
-            onValueChange = { onFilterChange(filter.copy(enabled = true, brightness = it)) },
-            valueRange = 0.25f..1.0f,
-            colors = SliderDefaults.colors(
-                thumbColor = Color(0xFF22C55E),
-                activeTrackColor = Color(0xFF22C55E)
-            )
-        )
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
-            text = "Warm night tint (${(filter.warmth * 100).roundToInt()}%)",
-            color = Color(0xFFD0D0D0),
-            fontSize = 13.sp
-        )
-        Slider(
-            value = filter.warmth,
-            onValueChange = { onFilterChange(filter.copy(enabled = true, warmth = it)) },
-            valueRange = 0f..0.65f,
-            colors = SliderDefaults.colors(
-                thumbColor = Color(0xFFFFB74D),
-                activeTrackColor = Color(0xFFFFB74D)
-            )
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        SettingsSwitchRow(
-            title = "Grayscale mode",
-            subtitle = "Pure black & white manga look",
-            checked = filter.grayscale,
-            onCheckedChange = { onFilterChange(filter.copy(enabled = true, grayscale = it)) }
-        )
-
-        SettingsSwitchRow(
-            title = "Invert colors",
-            subtitle = "Dark background night reading",
-            checked = filter.invert,
-            onCheckedChange = { onFilterChange(filter.copy(enabled = true, invert = it)) }
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Button(
-                onClick = { onFilterChange(ReaderColorFilter()) },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF2A2A2A),
-                    contentColor = Color.White
-                ),
-                modifier = Modifier.weight(1f)
-            ) {
-                Text("Reset")
-            }
-            Button(
-                onClick = onClose,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF22C55E),
-                    contentColor = Color.Black
-                ),
-                modifier = Modifier.weight(1f)
-            ) {
-                Text("Done", fontWeight = FontWeight.Bold)
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReaderAdvancedSettingsContent(
-    volumeKeys: Boolean,
-    keepScreenOn: Boolean,
-    autoNext: Boolean,
-    tapZones: Boolean,
-    alwaysShowBar: Boolean,
-    autoScrollSpeed: Float,
-    onVolumeKeysChange: (Boolean) -> Unit,
-    onKeepScreenOnChange: (Boolean) -> Unit,
-    onAutoNextChange: (Boolean) -> Unit,
-    onTapZonesChange: (Boolean) -> Unit,
-    onAlwaysShowBarChange: (Boolean) -> Unit,
-    onAutoScrollSpeedChange: (Float) -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 24.dp)
-    ) {
-        Text(
-            text = "Advanced reader options",
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            fontSize = 18.sp,
-            modifier = Modifier.padding(bottom = 12.dp)
-        )
-
-        SettingsSwitchRow(
-            title = "Always show progress bar",
-            subtitle = "Neeche fast page-flip slider hamesha dikhe",
-            checked = alwaysShowBar,
-            onCheckedChange = onAlwaysShowBarChange
-        )
-        SettingsSwitchRow(
-            title = "Volume buttons navigation",
-            subtitle = "Volume Up/Down se page palto",
-            checked = volumeKeys,
-            onCheckedChange = onVolumeKeysChange
-        )
-        SettingsSwitchRow(
-            title = "Tap zones",
-            subtitle = "Left/Right side tap par page change",
-            checked = tapZones,
-            onCheckedChange = onTapZonesChange
-        )
-        SettingsSwitchRow(
-            title = "Keep screen on",
-            subtitle = "Padhte waqt screen off na ho",
-            checked = keepScreenOn,
-            onCheckedChange = onKeepScreenOnChange
-        )
-        SettingsSwitchRow(
-            title = "Auto-next chapter/volume",
-            subtitle = "Last page ke baad agla volume khule",
-            checked = autoNext,
-            onCheckedChange = onAutoNextChange
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-            text = "Auto-scroll speed (${String.format("%.1f", autoScrollSpeed)}x)",
-            color = Color(0xFFD0D0D0),
-            fontSize = 13.sp
-        )
-        Slider(
-            value = autoScrollSpeed,
-            onValueChange = onAutoScrollSpeedChange,
-            valueRange = 0.4f..2.8f,
-            colors = SliderDefaults.colors(
-                thumbColor = Color(0xFF22C55E),
-                activeTrackColor = Color(0xFF22C55E)
-            )
-        )
-    }
-}
-
-@Composable
-private fun SettingsSwitchRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Text(text = subtitle, color = Color(0xFF9A9A9A), fontSize = 12.sp)
-        }
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.Black,
-                checkedTrackColor = Color(0xFF22C55E)
-            )
-        )
-    }
-}
-
-private fun buildImageColorFilter(filter: ReaderColorFilter): ColorFilter? {
-    if (!filter.enabled) return null
-    if (!filter.grayscale && !filter.invert) return null
-
-    val matrix = ColorMatrix()
-    if (filter.grayscale) {
-        val gray = ColorMatrix().apply { setToSaturation(0f) }
-        matrix.timesAssign(gray)
-    }
-    if (filter.invert) {
-        val invert = ColorMatrix(
-            floatArrayOf(
-                -1f, 0f, 0f, 0f, 255f,
-                0f, -1f, 0f, 0f, 255f,
-                0f, 0f, -1f, 0f, 255f,
-                0f, 0f, 0f, 1f, 0f
-            )
-        )
-        matrix.timesAssign(invert)
-    }
-    return ColorFilter.colorMatrix(matrix)
-}
-
-private tailrec fun Context.findActivity(): Activity? {
-    return when (this) {
-        is Activity -> this
-        is ContextWrapper -> baseContext.findActivity()
-        else -> null
-    }
-}
