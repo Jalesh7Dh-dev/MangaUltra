@@ -734,7 +734,7 @@ private fun DirectoryTabContent(
                         }
                     }
 
-                    // Manga Files: Volume Cover Grid (3 cols) OR Clean Chapter List (1 col)
+                    // Manga Files: Volume Cover Grid (3 cols) OR Cover List (1 col)
                     if (filteredFiles.isNotEmpty()) {
                         if (showFilesAsGrid) {
                             items(
@@ -990,54 +990,126 @@ private fun ChapterFileRow(
     history: MangaHistoryEntity?,
     onClick: () -> Unit
 ) {
-    val totalPages = history?.totalPages ?: 0
+    val context = LocalContext.current
+    var thumbInfo by remember(file.filePath) {
+        mutableStateOf(
+            OfflineThumbInfo(
+                thumbPath = history?.thumbPath,
+                pageCount = history?.totalPages ?: 0
+            )
+        )
+    }
+
+    LaunchedEffect(file.filePath) {
+        if (thumbInfo.thumbPath == null || !File(thumbInfo.thumbPath!!).exists() || thumbInfo.pageCount <= 0) {
+            thumbInfo = OfflineMangaFiles.getOrCreateThumbInfo(context, file)
+        }
+    }
+
+    val totalPages = (history?.totalPages ?: 0).takeIf { it > 0 } ?: thumbInfo.pageCount
     val lastPage = history?.lastReadPage ?: 0
     val isCompleted = history?.isCompleted == true
+    val progress = if (totalPages > 0 && (lastPage > 0 || isCompleted)) {
+        if (isCompleted) 1f else ((lastPage + 1).toFloat() / totalPages.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
 
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(Color(0xFF1B1B1B))
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = file.title,
-                    color = if (isCompleted) SubtleGray else Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+        // Cover Thumbnail (Left side)
+        Box(
+            modifier = Modifier
+                .width(52.dp)
+                .height(74.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(Color(0xFF242424)),
+            contentAlignment = Alignment.Center
+        ) {
+            val coverPath = thumbInfo.thumbPath
+            if (coverPath != null && File(coverPath).exists()) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context)
+                        .data(File(coverPath))
+                        .crossfade(true)
+                        .build(),
+                    contentDescription = file.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
                 )
-                Spacer(modifier = Modifier.height(2.dp))
-                val meta = buildString {
-                    append(file.fileType)
-                    if (totalPages > 0) {
-                        append(" · ")
-                        if (lastPage > 0 || isCompleted) {
-                            append("Page ${lastPage + 1}/$totalPages")
-                        } else {
-                            append("$totalPages pages")
-                        }
+            } else {
+                Icon(
+                    imageVector = Icons.Filled.Description,
+                    contentDescription = null,
+                    tint = SubtleGray,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        // Name & Details (Right side)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = file.title,
+                color = if (isCompleted) SubtleGray else Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            val meta = buildString {
+                append(file.fileType)
+                if (totalPages > 0) {
+                    append(" · ")
+                    if (lastPage > 0 || isCompleted) {
+                        append("Page ${lastPage + 1}/$totalPages")
+                    } else {
+                        append("$totalPages pages")
                     }
                 }
-                Text(
-                    text = meta,
-                    color = if (lastPage > 0 && !isCompleted) UltraGreen else SubtleGray,
-                    fontSize = 12.sp
-                )
             }
-            if (isCompleted) {
-                Icon(
-                    imageVector = Icons.Filled.CheckCircle,
-                    contentDescription = "Read",
-                    tint = UltraGreen,
-                    modifier = Modifier.size(20.dp)
-                )
+            Text(
+                text = meta,
+                color = if (lastPage > 0 && !isCompleted) UltraGreen else SubtleGray,
+                fontSize = 12.sp
+            )
+            if (progress > 0f) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Color(0xFF2D2D2D))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress)
+                            .height(3.dp)
+                            .background(UltraGreen)
+                    )
+                }
             }
+        }
+
+        if (isCompleted) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.Filled.CheckCircle,
+                contentDescription = "Read",
+                tint = UltraGreen,
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }
