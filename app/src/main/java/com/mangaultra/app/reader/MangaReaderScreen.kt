@@ -549,7 +549,7 @@ fun MangaReaderScreen(
             }
         }
 
-        // Top HUD
+        // Top HUD (Clean Screenshot 4 style — no duplicate settings icon)
         AnimatedVisibility(
             visible = showTopHud,
             enter = fadeIn() + slideInVertically { -it },
@@ -565,56 +565,40 @@ fun MangaReaderScreen(
                         )
                     )
                     .statusBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onBack) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xAA242424))
+                        .clickable(onClick = onBack),
+                    contentAlignment = Alignment.Center
+                ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
-                        tint = Color.White
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
+                Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = file.title,
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
+                        fontSize = 16.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${file.folderName} · ${readingMode.label}",
+                        text = "${file.folderName} ·${readingMode.label}",
                         color = Color(0xFFBDBDBD),
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (prevFile != null) {
-                    IconButton(onClick = { onOpenFile(prevFile, 0) }) {
-                        Icon(
-                            imageVector = Icons.Filled.SkipPrevious,
-                            contentDescription = "Previous",
-                            tint = Color.White
-                        )
-                    }
-                }
-                if (nextFile != null) {
-                    IconButton(onClick = { onOpenFile(nextFile, 0) }) {
-                        Icon(
-                            imageVector = Icons.Filled.SkipNext,
-                            contentDescription = "Next",
-                            tint = Color.White
-                        )
-                    }
-                }
-                IconButton(onClick = { showReaderMenuSheet = true }) {
-                    Icon(
-                        imageVector = Icons.Filled.Tune,
-                        contentDescription = "Reader Options",
-                        tint = Color.White
                     )
                 }
             }
@@ -707,7 +691,7 @@ fun MangaReaderScreen(
             }
         }
 
-        // Bottom Fast Page-Flip Progress Bar (Supports Both L->R and R->L!)
+        // Bottom Fast Page-Flip Progress Bar (Clean pill bar + single Settings icon)
         AnimatedVisibility(
             visible = pageCount > 0 && (alwaysShowProgressBar || showTopHud),
             enter = fadeIn() + slideInVertically { it },
@@ -918,62 +902,37 @@ private fun FastPageScrubBar(
     val maxIdx = (pageCount - 1).coerceAtLeast(1)
 
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Floating page counter (e.g. "1 / 176") right above bottom bar
+        // Floating page counter (e.g. "1 / 176") right above pill bar
         Box(
             modifier = Modifier
-                .padding(bottom = 4.dp)
+                .padding(bottom = 6.dp)
                 .clip(RoundedCornerShape(6.dp))
                 .background(Color(0xCC121212))
                 .padding(horizontal = 10.dp, vertical = 3.dp)
         ) {
             Text(
-                text = "${displayPage + 1} / $pageCount",
+                text = "${displayPage + 1} /$pageCount",
                 color = Color.White,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold
             )
         }
 
-        // Bottom fast page-flip scrub dock
+        // Clean rounded pill dock (only progress bar + single Settings icon)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xEE1A1A1A))
-                .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 4.dp),
+                .clip(RoundedCornerShape(28.dp))
+                .background(Color(0xEE1E1E1E))
+                .padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (showControls) {
-                Surface(
-                    onClick = onToggleDirection,
-                    color = Color(0xFF2B2B2B),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.SwapHoriz,
-                            contentDescription = "Flip progress bar direction",
-                            tint = Color(0xFF7CC6FE),
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text(
-                            text = if (isBarRtl) "R→L" else "L→R",
-                            color = Color.White,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(6.dp))
-            }
-
             val sliderVisualValue = if (pageCount <= 1) {
                 0f
             } else if (isBarRtl) {
@@ -998,26 +957,24 @@ private fun FastPageScrubBar(
                 },
                 valueRange = 0f..maxIdx.toFloat(),
                 colors = SliderDefaults.colors(
-                    thumbColor = Color(0xFF7CC6FE),
+                    thumbColor = Color.White,
                     activeTrackColor = if (isBarRtl) Color(0xFF4A4A4A) else Color(0xFF7CC6FE),
                     inactiveTrackColor = if (isBarRtl) Color(0xFF7CC6FE) else Color(0xFF4A4A4A)
                 ),
                 modifier = Modifier.weight(1f)
             )
 
-            if (showControls) {
-                Spacer(modifier = Modifier.width(4.dp))
-                IconButton(
-                    onClick = onOpenMenu,
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Settings,
-                        contentDescription = "Reader Menu",
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+            Spacer(modifier = Modifier.width(8.dp))
+            IconButton(
+                onClick = onOpenMenu,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Settings,
+                    contentDescription = "Reader Settings",
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp)
+                )
             }
         }
     }
@@ -1298,496 +1255,3 @@ private fun ReaderOptionsSheetContent(
                     modifier = Modifier.weight(1f)
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                SheetGridAction(
-                    icon = Icons.Filled.Share,
-                    label = "Share page",
-                    highlighted = false,
-                    onClick = onSharePage,
-                    modifier = Modifier.weight(1f)
-                )
-                SheetGridAction(
-                    icon = Icons.Filled.ScreenRotation,
-                    label = "Rotate screen",
-                    highlighted = false,
-                    onClick = onRotateScreen,
-                    modifier = Modifier.weight(1f)
-                )
-                SheetGridAction(
-                    icon = Icons.Filled.Palette,
-                    label = "Color filter",
-                    highlighted = isColorFilterActive,
-                    onClick = onOpenColorFilter,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF222222))
-                .clickable(onClick = onOpenSettings)
-                .padding(horizontal = 18.dp, vertical = 15.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Settings,
-                contentDescription = "Settings",
-                tint = Color.White,
-                modifier = Modifier.size(24.dp)
-            )
-            Spacer(modifier = Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Settings",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp
-                )
-                Text(
-                    text = "Advanced reader options",
-                    color = Color(0xFFB3B3B3),
-                    fontSize = 12.sp
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF2F2F2F)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DirectionChip(
-    text: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        color = if (selected) Color(0xFF7CC6FE) else Color(0xFF333333)
-    ) {
-        Text(
-            text = text,
-            color = if (selected) Color.Black else Color.White,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-        )
-    }
-}
-
-@Composable
-private fun ReadModeTile(
-    label: String,
-    mode: ReadingMode,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val borderColor = if (selected) Color.White else Color(0xFF3A3A3A)
-    val borderWidth = if (selected) 2.5.dp else 1.dp
-
-    Column(
-        modifier = modifier.clickable(onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF2A2A2A))
-                .border(borderWidth, borderColor, RoundedCornerShape(18.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            when (mode) {
-                ReadingMode.STANDARD, ReadingMode.RTL -> {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(46.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Color(0xFF474747))
-                        )
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(46.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Color(0xFF474747))
-                        )
-                    }
-                }
-                ReadingMode.VERTICAL -> {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(Color(0xFF474747))
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(Color(0xFF474747))
-                        )
-                    }
-                }
-                ReadingMode.WEBTOON -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 16.dp)
-                            .background(Color(0xFF474747))
-                    )
-                }
-            }
-
-            val arrowIcon = when (mode) {
-                ReadingMode.STANDARD -> Icons.AutoMirrored.Filled.ArrowForward
-                ReadingMode.RTL -> Icons.AutoMirrored.Filled.ArrowBack
-                ReadingMode.VERTICAL, ReadingMode.WEBTOON -> Icons.Filled.ArrowDownward
-            }
-            Icon(
-                imageVector = arrowIcon,
-                contentDescription = label,
-                tint = Color.White,
-                modifier = Modifier.size(30.dp)
-            )
-        }
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = label,
-            color = if (selected) Color.White else Color(0xFFBDBDBD),
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            fontSize = 12.sp,
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-private fun SheetGridAction(
-    icon: ImageVector,
-    label: String,
-    highlighted: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier
-            .height(88.dp)
-            .background(Color(0xFF222222))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = if (highlighted) Color(0xFF22C55E) else Color.White,
-            modifier = Modifier.size(24.dp)
-        )
-        Spacer(modifier = Modifier.height(7.dp))
-        Text(
-            text = label,
-            color = if (highlighted) Color(0xFF22C55E) else Color.White,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            textAlign = TextAlign.Center,
-            lineHeight = 15.sp,
-            maxLines = 2
-        )
-    }
-}
-
-@Composable
-private fun ColorFilterSheetContent(
-    filter: ReaderColorFilter,
-    onFilterChange: (ReaderColorFilter) -> Unit,
-    onClose: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 24.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Color filter",
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp,
-                modifier = Modifier.weight(1f)
-            )
-            Switch(
-                checked = filter.enabled,
-                onCheckedChange = { onFilterChange(filter.copy(enabled = it)) },
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.Black,
-                    checkedTrackColor = Color(0xFF22C55E)
-                )
-            )
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Text(
-            text = "Brightness (${(filter.brightness * 100).roundToInt()}%)",
-            color = Color(0xFFD0D0D0),
-            fontSize = 13.sp
-        )
-        Slider(
-            value = filter.brightness,
-            onValueChange = { onFilterChange(filter.copy(enabled = true, brightness = it)) },
-            valueRange = 0.25f..1.0f,
-            colors = SliderDefaults.colors(
-                thumbColor = Color(0xFF22C55E),
-                activeTrackColor = Color(0xFF22C55E)
-            )
-        )
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
-            text = "Warm night tint (${(filter.warmth * 100).roundToInt()}%)",
-            color = Color(0xFFD0D0D0),
-            fontSize = 13.sp
-        )
-        Slider(
-            value = filter.warmth,
-            onValueChange = { onFilterChange(filter.copy(enabled = true, warmth = it)) },
-            valueRange = 0f..0.65f,
-            colors = SliderDefaults.colors(
-                thumbColor = Color(0xFFFFB74D),
-                activeTrackColor = Color(0xFFFFB74D)
-            )
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        SettingsSwitchRow(
-            title = "Grayscale mode",
-            subtitle = "Pure black & white manga look",
-            checked = filter.grayscale,
-            onCheckedChange = { onFilterChange(filter.copy(enabled = true, grayscale = it)) }
-        )
-
-        SettingsSwitchRow(
-            title = "Invert colors",
-            subtitle = "Dark background night reading",
-            checked = filter.invert,
-            onCheckedChange = { onFilterChange(filter.copy(enabled = true, invert = it)) }
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Button(
-                onClick = { onFilterChange(ReaderColorFilter()) },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF2A2A2A),
-                    contentColor = Color.White
-                ),
-                modifier = Modifier.weight(1f)
-            ) {
-                Text("Reset")
-            }
-            Button(
-                onClick = onClose,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF22C55E),
-                    contentColor = Color.Black
-                ),
-                modifier = Modifier.weight(1f)
-            ) {
-                Text("Done", fontWeight = FontWeight.Bold)
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReaderAdvancedSettingsContent(
-    progressBarRtl: Boolean,
-    volumeKeys: Boolean,
-    keepScreenOn: Boolean,
-    autoNext: Boolean,
-    tapZones: Boolean,
-    alwaysShowBar: Boolean,
-    autoScrollSpeed: Float,
-    onProgressBarRtlChange: (Boolean) -> Unit,
-    onVolumeKeysChange: (Boolean) -> Unit,
-    onKeepScreenOnChange: (Boolean) -> Unit,
-    onAutoNextChange: (Boolean) -> Unit,
-    onTapZonesChange: (Boolean) -> Unit,
-    onAlwaysShowBarChange: (Boolean) -> Unit,
-    onAutoScrollSpeedChange: (Float) -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 24.dp)
-    ) {
-        Text(
-            text = "Advanced reader options",
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            fontSize = 18.sp,
-            modifier = Modifier.padding(bottom = 12.dp)
-        )
-
-        SettingsSwitchRow(
-            title = "Progress bar Right → Left",
-            subtitle = if (progressBarRtl) "Abhi Right se Left chal raha hai" else "Abhi Left se Right chal raha hai",
-            checked = progressBarRtl,
-            onCheckedChange = onProgressBarRtlChange
-        )
-        SettingsSwitchRow(
-            title = "Always show progress bar",
-            subtitle = "Neeche fast page-flip slider hamesha dikhe",
-            checked = alwaysShowBar,
-            onCheckedChange = onAlwaysShowBarChange
-        )
-        SettingsSwitchRow(
-            title = "Volume buttons navigation",
-            subtitle = "Volume Up/Down se page palto",
-            checked = volumeKeys,
-            onCheckedChange = onVolumeKeysChange
-        )
-        SettingsSwitchRow(
-            title = "Tap zones",
-            subtitle = "Left/Right side tap par page change",
-            checked = tapZones,
-            onCheckedChange = onTapZonesChange
-        )
-        SettingsSwitchRow(
-            title = "Keep screen on",
-            subtitle = "Padhte waqt screen off na ho",
-            checked = keepScreenOn,
-            onCheckedChange = onKeepScreenOnChange
-        )
-        SettingsSwitchRow(
-            title = "Auto-next chapter/volume",
-            subtitle = "Last page ke baad agla volume khule",
-            checked = autoNext,
-            onCheckedChange = onAutoNextChange
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-            text = "Auto-scroll speed (${String.format(Locale.US, "%.1f", autoScrollSpeed)}x)",
-            color = Color(0xFFD0D0D0),
-            fontSize = 13.sp
-        )
-        Slider(
-            value = autoScrollSpeed,
-            onValueChange = onAutoScrollSpeedChange,
-            valueRange = 0.4f..2.8f,
-            colors = SliderDefaults.colors(
-                thumbColor = Color(0xFF22C55E),
-                activeTrackColor = Color(0xFF22C55E)
-            )
-        )
-    }
-}
-
-@Composable
-private fun SettingsSwitchRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Text(text = subtitle, color = Color(0xFF9A9A9A), fontSize = 12.sp)
-        }
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.Black,
-                checkedTrackColor = Color(0xFF22C55E)
-            )
-        )
-    }
-}
-
-private fun buildImageColorFilter(filter: ReaderColorFilter): ColorFilter? {
-    if (!filter.enabled) return null
-    if (!filter.grayscale && !filter.invert) return null
-
-    val matrix = ColorMatrix()
-    if (filter.grayscale) {
-        val gray = ColorMatrix().apply { setToSaturation(0f) }
-        matrix.timesAssign(gray)
-    }
-    if (filter.invert) {
-        val invert = ColorMatrix(
-            floatArrayOf(
-                -1f, 0f, 0f, 0f, 255f,
-                0f, -1f, 0f, 0f, 255f,
-                0f, 0f, -1f, 0f, 255f,
-                0f, 0f, 0f, 1f, 0f
-            )
-        )
-        matrix.timesAssign(invert)
-    }
-    return ColorFilter.colorMatrix(matrix)
-}
-
-private tailrec fun Context.findActivity(): Activity? {
-    return when (this) {
-        is Activity -> this
-        is ContextWrapper -> baseContext.findActivity()
-        else -> null
-    }
-}
