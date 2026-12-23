@@ -24,6 +24,7 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,30 +45,33 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BrightnessAuto
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
@@ -128,6 +132,19 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.roundToInt
 
+private const val PREF_READER_DISPLAY_THEME = "reader_display_theme_mode"
+
+private enum class ReaderDisplayTheme(val label: String, val key: String) {
+    BRIGHT("Bright", "bright"),
+    AMOLED("AMOLED Black", "amoled"),
+    SYSTEM("System", "system");
+
+    companion object {
+        fun fromKey(key: String?): ReaderDisplayTheme =
+            entries.firstOrNull { it.key == key } ?: BRIGHT
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MangaReaderScreen(
@@ -144,6 +161,28 @@ fun MangaReaderScreen(
     val activity = remember(context) { context.findActivity() }
     val configuration = LocalConfiguration.current
     val scope = rememberCoroutineScope()
+    val systemDark = isSystemInDarkTheme()
+
+    val readerLocalPrefs = remember(context) {
+        context.getSharedPreferences("mangaultra_reader_ui", Context.MODE_PRIVATE)
+    }
+    var displayTheme by remember {
+        mutableStateOf(
+            ReaderDisplayTheme.fromKey(
+                readerLocalPrefs.getString(PREF_READER_DISPLAY_THEME, ReaderDisplayTheme.BRIGHT.key)
+            )
+        )
+    }
+    val isDarkReader = when (displayTheme) {
+        ReaderDisplayTheme.BRIGHT -> false
+        ReaderDisplayTheme.AMOLED -> true
+        ReaderDisplayTheme.SYSTEM -> systemDark
+    }
+    val readerBgColor = if (isDarkReader) Color.Black else Color.White
+    val hudSurfaceColor = if (isDarkReader) Color(0xEE181818) else Color(0xF2F4F4F6)
+    val hudTextColor = if (isDarkReader) Color.White else Color(0xFF121212)
+    val hudSubTextColor = if (isDarkReader) Color(0xFFBDBDBD) else Color(0xFF5A5A60)
+    val hudPillBg = if (isDarkReader) Color(0xAA242424) else Color(0xCCE4E4E8)
 
     var readingMode by remember(file.folderPath) {
         mutableStateOf(prefs.getReadingModeForFolder(file.folderPath))
@@ -154,7 +193,7 @@ fun MangaReaderScreen(
     var volumeKeyNav by remember { mutableStateOf(prefs.volumeKeyNavigation) }
     var autoNextChapter by remember { mutableStateOf(prefs.autoNextChapter) }
     var tapZoneNav by remember { mutableStateOf(prefs.tapZoneNavigation) }
-    var alwaysShowProgressBar by remember { mutableStateOf(prefs.alwaysShowProgressBar) }
+    var alwaysShowProgressBar by remember { mutableStateOf(false) }
     var autoScrollSpeed by remember { mutableFloatStateOf(prefs.autoScrollSpeed) }
 
     var pageSource by remember(file.filePath) { mutableStateOf<MangaPageSource?>(null) }
@@ -314,7 +353,7 @@ fun MangaReaderScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(readerBgColor)
     ) {
         when {
             isLoading -> {
@@ -324,7 +363,7 @@ fun MangaReaderScreen(
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
                             text = "Opening ${file.title}...",
-                            color = Color(0xFFB3B3B3),
+                            color = hudSubTextColor,
                             fontSize = 14.sp
                         )
                     }
@@ -341,7 +380,7 @@ fun MangaReaderScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             text = loadError ?: "Error",
-                            color = Color.White,
+                            color = hudTextColor,
                             fontSize = 15.sp,
                             textAlign = TextAlign.Center
                         )
@@ -400,6 +439,7 @@ fun MangaReaderScreen(
                             ZoomableMangaPage(
                                 source = activeSource,
                                 pageIndex = pageIdx,
+                                backgroundColor = readerBgColor,
                                 colorFilter = imageColorFilter,
                                 fillWidthOnly = false,
                                 onTapZone = ::handleTapZone
@@ -447,6 +487,7 @@ fun MangaReaderScreen(
                             ZoomableMangaPage(
                                 source = activeSource,
                                 pageIndex = pageIdx,
+                                backgroundColor = readerBgColor,
                                 colorFilter = imageColorFilter,
                                 fillWidthOnly = false,
                                 onTapZone = ::handleTapZone
@@ -458,6 +499,9 @@ fun MangaReaderScreen(
                         val listState = rememberLazyListState(
                             initialFirstVisibleItemIndex = currentPage.coerceIn(0, pageCount - 1)
                         )
+                        var webtoonScale by remember { mutableFloatStateOf(1f) }
+                        var webtoonOffsetX by remember { mutableFloatStateOf(0f) }
+                        var webtoonContainerSize by remember { mutableStateOf(IntSize.Zero) }
 
                         LaunchedEffect(listState) {
                             snapshotFlow { listState.firstVisibleItemIndex }
@@ -482,44 +526,85 @@ fun MangaReaderScreen(
                             }
                         }
 
-                        LazyColumn(
-                            state = listState,
-                            contentPadding = PaddingValues(0.dp),
-                            modifier = Modifier.fillMaxSize()
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .onSizeChanged { webtoonContainerSize = it }
+                                .pointerInput(Unit) {
+                                    awaitEachGesture {
+                                        awaitFirstDown(requireUnconsumed = false)
+                                        do {
+                                            val event = awaitPointerEvent()
+                                            val pointerCount = event.changes.count { it.pressed }
+                                            if (pointerCount >= 2) {
+                                                val zoomChange = event.calculateZoom()
+                                                val panChange = event.calculatePan()
+                                                val newScale = (webtoonScale * zoomChange).coerceIn(1f, 3.5f)
+                                                webtoonScale = newScale
+                                                if (newScale > 1.01f) {
+                                                    val maxX = (webtoonContainerSize.width * (newScale - 1f)) / 2f
+                                                    webtoonOffsetX = (webtoonOffsetX + panChange.x).coerceIn(-maxX, maxX)
+                                                } else {
+                                                    webtoonOffsetX = 0f
+                                                }
+                                                event.changes.forEach { it.consume() }
+                                            } else if (pointerCount == 1 && webtoonScale > 1.05f) {
+                                                val panChange = event.calculatePan()
+                                                if (kotlin.math.abs(panChange.x) > kotlin.math.abs(panChange.y)) {
+                                                    val maxX = (webtoonContainerSize.width * (webtoonScale - 1f)) / 2f
+                                                    webtoonOffsetX = (webtoonOffsetX + panChange.x).coerceIn(-maxX, maxX)
+                                                }
+                                            }
+                                        } while (event.changes.any { it.pressed })
+                                    }
+                                }
                         ) {
-                            items(count = pageCount, key = { it }) { pageIdx ->
-                                ZoomableMangaPage(
-                                    source = activeSource,
-                                    pageIndex = pageIdx,
-                                    colorFilter = imageColorFilter,
-                                    fillWidthOnly = true,
-                                    onTapZone = ::handleTapZone
-                                )
-                            }
-                            if (nextFile != null) {
-                                item(key = "next_file_footer") {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .background(Color(0xFF0E0E0E))
-                                            .padding(horizontal = 20.dp, vertical = 32.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Button(
-                                            onClick = { onOpenFile(nextFile, 0) },
-                                            shape = RoundedCornerShape(14.dp),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = Color(0xFF22C55E),
-                                                contentColor = Color.Black
-                                            ),
-                                            modifier = Modifier.fillMaxWidth()
+                            LazyColumn(
+                                state = listState,
+                                contentPadding = PaddingValues(0.dp),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        scaleX = webtoonScale
+                                        scaleY = webtoonScale
+                                        translationX = webtoonOffsetX
+                                    }
+                            ) {
+                                items(count = pageCount, key = { it }) { pageIdx ->
+                                    ZoomableMangaPage(
+                                        source = activeSource,
+                                        pageIndex = pageIdx,
+                                        backgroundColor = readerBgColor,
+                                        colorFilter = imageColorFilter,
+                                        fillWidthOnly = true,
+                                        onTapZone = ::handleTapZone
+                                    )
+                                }
+                                if (nextFile != null) {
+                                    item(key = "next_file_footer") {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(if (isDarkReader) Color(0xFF0E0E0E) else Color(0xFFF2F2F5))
+                                                .padding(horizontal = 20.dp, vertical = 32.dp),
+                                            contentAlignment = Alignment.Center
                                         ) {
-                                            Text(
-                                                text = "Next: ${nextFile.title}",
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                            Button(
+                                                onClick = { onOpenFile(nextFile, 0) },
+                                                shape = RoundedCornerShape(14.dp),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = Color(0xFF22C55E),
+                                                    contentColor = Color.Black
+                                                ),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Text(
+                                                    text = "Next: ${nextFile.title}",
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -549,7 +634,7 @@ fun MangaReaderScreen(
             }
         }
 
-        // Top HUD (Clean Screenshot 4 style — no duplicate settings icon)
+        // Top HUD (Clean — only shows on tap)
         AnimatedVisibility(
             visible = showTopHud,
             enter = fadeIn() + slideInVertically { -it },
@@ -561,7 +646,11 @@ fun MangaReaderScreen(
                     .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(Color(0xEE000000), Color(0xAA000000), Color.Transparent)
+                            colors = if (isDarkReader) {
+                                listOf(Color(0xEE000000), Color(0xAA000000), Color.Transparent)
+                            } else {
+                                listOf(Color(0xEEFFFFFF), Color(0xAAFFFFFF), Color.Transparent)
+                            }
                         )
                     )
                     .statusBarsPadding()
@@ -572,14 +661,14 @@ fun MangaReaderScreen(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(Color(0xAA242424))
+                        .background(hudPillBg)
                         .clickable(onClick = onBack),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
-                        tint = Color.White,
+                        tint = hudTextColor,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -587,7 +676,7 @@ fun MangaReaderScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = file.title,
-                        color = Color.White,
+                        color = hudTextColor,
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp,
                         maxLines = 1,
@@ -595,7 +684,7 @@ fun MangaReaderScreen(
                     )
                     Text(
                         text = "${file.folderName} · ${readingMode.label}",
-                        color = Color(0xFFBDBDBD),
+                        color = hudSubTextColor,
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -615,9 +704,13 @@ fun MangaReaderScreen(
                 .padding(top = if (showTopHud) 68.dp else 14.dp, end = 14.dp)
         ) {
             Surface(
-                color = Color(0xDD161616),
+                color = hudSurfaceColor,
                 shape = RoundedCornerShape(24.dp),
-                modifier = Modifier.border(1.dp, Color(0xFF333333), RoundedCornerShape(24.dp))
+                modifier = Modifier.border(
+                    1.dp,
+                    if (isDarkReader) Color(0xFF333333) else Color(0xFFD0D0D8),
+                    RoundedCornerShape(24.dp)
+                )
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -648,7 +741,7 @@ fun MangaReaderScreen(
                         Icon(
                             imageVector = Icons.Filled.Pause,
                             contentDescription = "Stop auto scroll",
-                            tint = Color.White,
+                            tint = hudTextColor,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -660,7 +753,7 @@ fun MangaReaderScreen(
         if (pageCount > 0 && currentPage == pageCount - 1 && nextFile != null && readingMode != ReadingMode.WEBTOON) {
             Surface(
                 onClick = { onOpenFile(nextFile, 0) },
-                color = Color(0xEE181818),
+                color = hudSurfaceColor,
                 shape = RoundedCornerShape(24.dp),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
@@ -674,7 +767,7 @@ fun MangaReaderScreen(
                 ) {
                     Text(
                         text = "Next: ${nextFile.title}",
-                        color = Color.White,
+                        color = hudTextColor,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -691,9 +784,9 @@ fun MangaReaderScreen(
             }
         }
 
-        // Bottom Fast Page-Flip Progress Bar (Clean pill bar + single Settings icon)
+        // Bottom Progress Bar — ONLY shows on tap (or if user explicitly turns on "Always show progress bar")
         AnimatedVisibility(
-            visible = pageCount > 0 && (alwaysShowProgressBar || showTopHud),
+            visible = pageCount > 0 && (showTopHud || alwaysShowProgressBar),
             enter = fadeIn() + slideInVertically { it },
             exit = fadeOut() + slideOutVertically { it },
             modifier = Modifier.align(Alignment.BottomCenter)
@@ -702,15 +795,8 @@ fun MangaReaderScreen(
                 currentPage = currentPage,
                 pageCount = pageCount,
                 isBarRtl = progressBarRtl,
-                showControls = showTopHud,
+                isDarkReader = isDarkReader,
                 onScrubPage = { target -> requestJumpToPage(target) },
-                onToggleDirection = {
-                    val nextRtl = !progressBarRtl
-                    progressBarRtl = nextRtl
-                    prefs.progressBarRtl = nextRtl
-                    val label = if (nextRtl) "Progress bar: Right → Left" else "Progress bar: Left → Right"
-                    Toast.makeText(context, label, Toast.LENGTH_SHORT).show()
-                },
                 onOpenMenu = { showReaderMenuSheet = true }
             )
         }
@@ -721,12 +807,14 @@ fun MangaReaderScreen(
         ModalBottomSheet(
             onDismissRequest = { showReaderMenuSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = Color(0xFF161616),
-            contentColor = Color.White
+            containerColor = if (isDarkReader) Color(0xFF141416) else Color(0xFFF6F6F9),
+            contentColor = hudTextColor
         ) {
             ReaderOptionsSheetContent(
                 selectedMode = readingMode,
                 progressBarRtl = progressBarRtl,
+                displayTheme = displayTheme,
+                isDark = isDarkReader,
                 isBookmarked = isCurrentPageBookmarked,
                 isAutoScrolling = isAutoScrolling,
                 isColorFilterActive = colorFilter.enabled,
@@ -737,6 +825,10 @@ fun MangaReaderScreen(
                 onSetProgressBarRtl = { rtl ->
                     progressBarRtl = rtl
                     prefs.progressBarRtl = rtl
+                },
+                onSelectDisplayTheme = { theme ->
+                    displayTheme = theme
+                    readerLocalPrefs.edit().putString(PREF_READER_DISPLAY_THEME, theme.key).apply()
                 },
                 onToggleBookmark = {
                     scope.launch {
@@ -823,11 +915,12 @@ fun MangaReaderScreen(
         ModalBottomSheet(
             onDismissRequest = { showColorFilterSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = Color(0xFF161616),
-            contentColor = Color.White
+            containerColor = if (isDarkReader) Color(0xFF141416) else Color(0xFFF6F6F9),
+            contentColor = hudTextColor
         ) {
             ColorFilterSheetContent(
                 filter = colorFilter,
+                isDark = isDarkReader,
                 onFilterChange = { updated ->
                     colorFilter = updated
                     prefs.saveColorFilter(updated)
@@ -837,15 +930,17 @@ fun MangaReaderScreen(
         }
     }
 
-    // Advanced Reader Settings Sheet
+    // Modern Advanced Reader Settings Sheet
     if (showSettingsSheet) {
         ModalBottomSheet(
             onDismissRequest = { showSettingsSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = Color(0xFF161616),
-            contentColor = Color.White
+            containerColor = if (isDarkReader) Color(0xFF141416) else Color(0xFFF6F6F9),
+            contentColor = hudTextColor
         ) {
             ReaderAdvancedSettingsContent(
+                displayTheme = displayTheme,
+                isDark = isDarkReader,
                 progressBarRtl = progressBarRtl,
                 volumeKeys = volumeKeyNav,
                 keepScreenOn = keepScreenOn,
@@ -853,6 +948,10 @@ fun MangaReaderScreen(
                 tapZones = tapZoneNav,
                 alwaysShowBar = alwaysShowProgressBar,
                 autoScrollSpeed = autoScrollSpeed,
+                onDisplayThemeChange = { theme ->
+                    displayTheme = theme
+                    readerLocalPrefs.edit().putString(PREF_READER_DISPLAY_THEME, theme.key).apply()
+                },
                 onProgressBarRtlChange = {
                     progressBarRtl = it
                     prefs.progressBarRtl = it
@@ -891,15 +990,20 @@ private fun FastPageScrubBar(
     currentPage: Int,
     pageCount: Int,
     isBarRtl: Boolean,
-    showControls: Boolean,
+    isDarkReader: Boolean,
     onScrubPage: (Int) -> Unit,
-    onToggleDirection: () -> Unit,
     onOpenMenu: () -> Unit
 ) {
     var isDragging by remember { mutableStateOf(false) }
     var dragValue by remember(currentPage) { mutableFloatStateOf(currentPage.toFloat()) }
     val displayPage = if (isDragging) dragValue.roundToInt() else currentPage
     val maxIdx = (pageCount - 1).coerceAtLeast(1)
+
+    val pillBg = if (isDarkReader) Color(0xEE1E1E1E) else Color(0xF2EFEFF4)
+    val counterBg = if (isDarkReader) Color(0xCC121212) else Color(0xE6FFFFFF)
+    val textColor = if (isDarkReader) Color.White else Color(0xFF141414)
+    val inactiveTrack = if (isDarkReader) Color(0xFF4A4A4A) else Color(0xFFC8C8D0)
+    val accent = Color(0xFF4FA3E3)
 
     Column(
         modifier = Modifier
@@ -908,28 +1012,36 @@ private fun FastPageScrubBar(
             .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Floating page counter (e.g. "1 / 176") right above pill bar
         Box(
             modifier = Modifier
                 .padding(bottom = 6.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(Color(0xCC121212))
+                .clip(RoundedCornerShape(8.dp))
+                .background(counterBg)
+                .border(
+                    1.dp,
+                    if (isDarkReader) Color(0x33FFFFFF) else Color(0x22000000),
+                    RoundedCornerShape(8.dp)
+                )
                 .padding(horizontal = 10.dp, vertical = 3.dp)
         ) {
             Text(
                 text = "${displayPage + 1} / $pageCount",
-                color = Color.White,
+                color = textColor,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold
             )
         }
 
-        // Clean rounded pill dock (only progress bar + single Settings icon)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(28.dp))
-                .background(Color(0xEE1E1E1E))
+                .background(pillBg)
+                .border(
+                    1.dp,
+                    if (isDarkReader) Color(0x22FFFFFF) else Color(0x1F000000),
+                    RoundedCornerShape(28.dp)
+                )
                 .padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -957,9 +1069,9 @@ private fun FastPageScrubBar(
                 },
                 valueRange = 0f..maxIdx.toFloat(),
                 colors = SliderDefaults.colors(
-                    thumbColor = Color.White,
-                    activeTrackColor = if (isBarRtl) Color(0xFF4A4A4A) else Color(0xFF7CC6FE),
-                    inactiveTrackColor = if (isBarRtl) Color(0xFF7CC6FE) else Color(0xFF4A4A4A)
+                    thumbColor = if (isDarkReader) Color.White else accent,
+                    activeTrackColor = if (isBarRtl) inactiveTrack else accent,
+                    inactiveTrackColor = if (isBarRtl) accent else inactiveTrack
                 ),
                 modifier = Modifier.weight(1f)
             )
@@ -972,7 +1084,7 @@ private fun FastPageScrubBar(
                 Icon(
                     imageVector = Icons.Filled.Settings,
                     contentDescription = "Reader Settings",
-                    tint = Color.White,
+                    tint = textColor,
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -984,6 +1096,7 @@ private fun FastPageScrubBar(
 private fun ZoomableMangaPage(
     source: MangaPageSource,
     pageIndex: Int,
+    backgroundColor: Color,
     colorFilter: ColorFilter?,
     fillWidthOnly: Boolean,
     onTapZone: (Int) -> Unit
@@ -1012,11 +1125,12 @@ private fun ZoomableMangaPage(
 
     Box(
         modifier = boxModifier
-            .background(Color.Black)
+            .background(backgroundColor)
             .onSizeChanged { containerSize = it }
             .pointerInput(pageIndex) {
                 detectTapGestures(
                     onDoubleTap = { tapPos ->
+                        if (fillWidthOnly) return@detectTapGestures
                         if (scale > 1.05f) {
                             scale = 1f
                             offset = Offset.Zero
@@ -1094,10 +1208,12 @@ private fun ZoomableMangaPage(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = offset.x
-                        translationY = offset.y
+                        if (!fillWidthOnly) {
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = offset.x
+                            translationY = offset.y
+                        }
                     }
             )
         } else if (isLoading) {
@@ -1120,11 +1236,14 @@ private fun ZoomableMangaPage(
 private fun ReaderOptionsSheetContent(
     selectedMode: ReadingMode,
     progressBarRtl: Boolean,
+    displayTheme: ReaderDisplayTheme,
+    isDark: Boolean,
     isBookmarked: Boolean,
     isAutoScrolling: Boolean,
     isColorFilterActive: Boolean,
     onSelectMode: (ReadingMode) -> Unit,
     onSetProgressBarRtl: (Boolean) -> Unit,
+    onSelectDisplayTheme: (ReaderDisplayTheme) -> Unit,
     onToggleBookmark: () -> Unit,
     onToggleAutoScroll: () -> Unit,
     onSavePage: () -> Unit,
@@ -1133,16 +1252,22 @@ private fun ReaderOptionsSheetContent(
     onOpenColorFilter: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
+    val textPrimary = if (isDark) Color.White else Color(0xFF141414)
+    val textSecondary = if (isDark) Color(0xFFB3B3B3) else Color(0xFF606068)
+    val cardBg = if (isDark) Color(0xFF202024) else Color(0xFFFFFFFF)
+    val gridContainerBg = if (isDark) Color(0xFF0E0E10) else Color(0xFFE7E7EC)
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp)
             .padding(bottom = 22.dp)
     ) {
         Text(
             text = "Read mode",
-            color = Color.White,
+            color = textPrimary,
             fontWeight = FontWeight.Bold,
             fontSize = 17.sp,
             modifier = Modifier.padding(bottom = 12.dp)
@@ -1156,6 +1281,7 @@ private fun ReaderOptionsSheetContent(
                 label = "Standard",
                 mode = ReadingMode.STANDARD,
                 selected = selectedMode == ReadingMode.STANDARD,
+                isDark = isDark,
                 onClick = { onSelectMode(ReadingMode.STANDARD) },
                 modifier = Modifier.weight(1f)
             )
@@ -1163,6 +1289,7 @@ private fun ReaderOptionsSheetContent(
                 label = "R-to-L",
                 mode = ReadingMode.RTL,
                 selected = selectedMode == ReadingMode.RTL,
+                isDark = isDark,
                 onClick = { onSelectMode(ReadingMode.RTL) },
                 modifier = Modifier.weight(1f)
             )
@@ -1170,6 +1297,7 @@ private fun ReaderOptionsSheetContent(
                 label = "Vertical",
                 mode = ReadingMode.VERTICAL,
                 selected = selectedMode == ReadingMode.VERTICAL,
+                isDark = isDark,
                 onClick = { onSelectMode(ReadingMode.VERTICAL) },
                 modifier = Modifier.weight(1f)
             )
@@ -1177,6 +1305,7 @@ private fun ReaderOptionsSheetContent(
                 label = "Webtoon",
                 mode = ReadingMode.WEBTOON,
                 selected = selectedMode == ReadingMode.WEBTOON,
+                isDark = isDark,
                 onClick = { onSelectMode(ReadingMode.WEBTOON) },
                 modifier = Modifier.weight(1f)
             )
@@ -1185,24 +1314,58 @@ private fun ReaderOptionsSheetContent(
         Spacer(modifier = Modifier.height(10.dp))
         Text(
             text = "The chosen configuration will be remembered for this manga",
-            color = Color(0xFFB3B3B3),
+            color = textSecondary,
             fontSize = 12.sp
         )
 
-        // Progress Bar Direction Selector (Left -> Right OR Right -> Left)
         Spacer(modifier = Modifier.height(14.dp))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF222222))
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .background(cardBg)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Display",
+                color = textPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+            ReaderDisplayTheme.entries.forEach { theme ->
+                val selected = (displayTheme == theme)
+                Surface(
+                    onClick = { onSelectDisplayTheme(theme) },
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (selected) Color(0xFF4FA3E3) else if (isDark) Color(0xFF333338) else Color(0xFFEBEBF0)
+                ) {
+                    Text(
+                        text = if (theme == ReaderDisplayTheme.AMOLED) "AMOLED" else theme.label,
+                        color = if (selected) Color.Black else textPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(cardBg)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = "Progress bar",
-                color = Color.White,
+                color = textPrimary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f)
@@ -1210,23 +1373,24 @@ private fun ReaderOptionsSheetContent(
             DirectionChip(
                 text = "Left → Right",
                 selected = !progressBarRtl,
+                isDark = isDark,
                 onClick = { onSetProgressBarRtl(false) }
             )
             DirectionChip(
                 text = "Right → Left",
                 selected = progressBarRtl,
+                isDark = isDark,
                 onClick = { onSetProgressBarRtl(true) }
             )
         }
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 2 x 3 Action Grid
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF0E0E0E)),
+                .background(gridContainerBg),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Row(
@@ -1237,6 +1401,7 @@ private fun ReaderOptionsSheetContent(
                     icon = if (isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
                     label = if (isBookmarked) "Bookmarked" else "Add bookmark",
                     highlighted = isBookmarked,
+                    isDark = isDark,
                     onClick = onToggleBookmark,
                     modifier = Modifier.weight(1f)
                 )
@@ -1244,6 +1409,7 @@ private fun ReaderOptionsSheetContent(
                     icon = if (isAutoScrolling) Icons.Filled.Pause else Icons.Filled.Timer,
                     label = if (isAutoScrolling) "Stop\nauto scroll" else "Automatic\nscroll",
                     highlighted = isAutoScrolling,
+                    isDark = isDark,
                     onClick = onToggleAutoScroll,
                     modifier = Modifier.weight(1f)
                 )
@@ -1251,6 +1417,7 @@ private fun ReaderOptionsSheetContent(
                     icon = Icons.Filled.Download,
                     label = "Save page",
                     highlighted = false,
+                    isDark = isDark,
                     onClick = onSavePage,
                     modifier = Modifier.weight(1f)
                 )
@@ -1263,6 +1430,7 @@ private fun ReaderOptionsSheetContent(
                     icon = Icons.Filled.Share,
                     label = "Share page",
                     highlighted = false,
+                    isDark = isDark,
                     onClick = onSharePage,
                     modifier = Modifier.weight(1f)
                 )
@@ -1270,6 +1438,7 @@ private fun ReaderOptionsSheetContent(
                     icon = Icons.Filled.ScreenRotation,
                     label = "Rotate screen",
                     highlighted = false,
+                    isDark = isDark,
                     onClick = onRotateScreen,
                     modifier = Modifier.weight(1f)
                 )
@@ -1277,6 +1446,7 @@ private fun ReaderOptionsSheetContent(
                     icon = Icons.Filled.Palette,
                     label = "Color filter",
                     highlighted = isColorFilterActive,
+                    isDark = isDark,
                     onClick = onOpenColorFilter,
                     modifier = Modifier.weight(1f)
                 )
@@ -1289,7 +1459,7 @@ private fun ReaderOptionsSheetContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF222222))
+                .background(cardBg)
                 .clickable(onClick = onOpenSettings)
                 .padding(horizontal = 18.dp, vertical = 15.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -1297,20 +1467,20 @@ private fun ReaderOptionsSheetContent(
             Icon(
                 imageVector = Icons.Filled.Settings,
                 contentDescription = "Settings",
-                tint = Color.White,
+                tint = textPrimary,
                 modifier = Modifier.size(24.dp)
             )
             Spacer(modifier = Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Settings",
-                    color = Color.White,
+                    color = textPrimary,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp
                 )
                 Text(
-                    text = "Advanced reader options",
-                    color = Color(0xFFB3B3B3),
+                    text = "Display & advanced reader options",
+                    color = textSecondary,
                     fontSize = 12.sp
                 )
             }
@@ -1318,13 +1488,13 @@ private fun ReaderOptionsSheetContent(
                 modifier = Modifier
                     .size(32.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF2F2F2F)),
+                    .background(if (isDark) Color(0xFF2F2F34) else Color(0xFFEBEBF0)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = textPrimary,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -1336,16 +1506,17 @@ private fun ReaderOptionsSheetContent(
 private fun DirectionChip(
     text: String,
     selected: Boolean,
+    isDark: Boolean,
     onClick: () -> Unit
 ) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(10.dp),
-        color = if (selected) Color(0xFF7CC6FE) else Color(0xFF333333)
+        color = if (selected) Color(0xFF4FA3E3) else if (isDark) Color(0xFF333338) else Color(0xFFEBEBF0)
     ) {
         Text(
             text = text,
-            color = if (selected) Color.Black else Color.White,
+            color = if (selected) Color.Black else if (isDark) Color.White else Color(0xFF141414),
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -1358,11 +1529,15 @@ private fun ReadModeTile(
     label: String,
     mode: ReadingMode,
     selected: Boolean,
+    isDark: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val borderColor = if (selected) Color.White else Color(0xFF3A3A3A)
+    val borderColor = if (selected) Color(0xFF4FA3E3) else if (isDark) Color(0xFF3A3A3A) else Color(0xFFD0D0D8)
     val borderWidth = if (selected) 2.5.dp else 1.dp
+    val tileBg = if (isDark) Color(0xFF26262A) else Color(0xFFFFFFFF)
+    val blockBg = if (isDark) Color(0xFF45454B) else Color(0xFFDCDCE2)
+    val iconColor = if (isDark) Color.White else Color(0xFF1A1A1A)
 
     Column(
         modifier = modifier.clickable(onClick = onClick),
@@ -1373,7 +1548,7 @@ private fun ReadModeTile(
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF2A2A2A))
+                .background(tileBg)
                 .border(borderWidth, borderColor, RoundedCornerShape(18.dp)),
             contentAlignment = Alignment.Center
         ) {
@@ -1388,14 +1563,14 @@ private fun ReadModeTile(
                                 .weight(1f)
                                 .height(46.dp)
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(Color(0xFF474747))
+                                .background(blockBg)
                         )
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(46.dp)
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(Color(0xFF474747))
+                                .background(blockBg)
                         )
                     }
                 }
@@ -1409,14 +1584,14 @@ private fun ReadModeTile(
                                 .fillMaxWidth()
                                 .weight(1f)
                                 .clip(RoundedCornerShape(5.dp))
-                                .background(Color(0xFF474747))
+                                .background(blockBg)
                         )
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f)
                                 .clip(RoundedCornerShape(5.dp))
-                                .background(Color(0xFF474747))
+                                .background(blockBg)
                         )
                     }
                 }
@@ -1425,7 +1600,7 @@ private fun ReadModeTile(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(horizontal = 16.dp)
-                            .background(Color(0xFF474747))
+                            .background(blockBg)
                     )
                 }
             }
@@ -1438,14 +1613,14 @@ private fun ReadModeTile(
             Icon(
                 imageVector = arrowIcon,
                 contentDescription = label,
-                tint = Color.White,
+                tint = iconColor,
                 modifier = Modifier.size(30.dp)
             )
         }
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = label,
-            color = if (selected) Color.White else Color(0xFFBDBDBD),
+            color = if (selected) Color(0xFF4FA3E3) else if (isDark) Color(0xFFBDBDBD) else Color(0xFF55555C),
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
             fontSize = 12.sp,
             maxLines = 1
@@ -1458,13 +1633,21 @@ private fun SheetGridAction(
     icon: ImageVector,
     label: String,
     highlighted: Boolean,
+    isDark: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val bg = if (isDark) Color(0xFF202024) else Color(0xFFFFFFFF)
+    val tint = when {
+        highlighted -> Color(0xFF22C55E)
+        isDark -> Color.White
+        else -> Color(0xFF1A1A1A)
+    }
+
     Column(
         modifier = modifier
             .height(88.dp)
-            .background(Color(0xFF222222))
+            .background(bg)
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1473,13 +1656,13 @@ private fun SheetGridAction(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (highlighted) Color(0xFF22C55E) else Color.White,
+            tint = tint,
             modifier = Modifier.size(24.dp)
         )
         Spacer(modifier = Modifier.height(7.dp))
         Text(
             text = label,
-            color = if (highlighted) Color(0xFF22C55E) else Color.White,
+            color = tint,
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             textAlign = TextAlign.Center,
@@ -1492,9 +1675,13 @@ private fun SheetGridAction(
 @Composable
 private fun ColorFilterSheetContent(
     filter: ReaderColorFilter,
+    isDark: Boolean,
     onFilterChange: (ReaderColorFilter) -> Unit,
     onClose: () -> Unit
 ) {
+    val textPrimary = if (isDark) Color.White else Color(0xFF141414)
+    val textSecondary = if (isDark) Color(0xFFD0D0D0) else Color(0xFF55555C)
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1508,7 +1695,7 @@ private fun ColorFilterSheetContent(
         ) {
             Text(
                 text = "Color filter",
-                color = Color.White,
+                color = textPrimary,
                 fontWeight = FontWeight.Bold,
                 fontSize = 18.sp,
                 modifier = Modifier.weight(1f)
@@ -1527,7 +1714,7 @@ private fun ColorFilterSheetContent(
 
         Text(
             text = "Brightness (${(filter.brightness * 100).roundToInt()}%)",
-            color = Color(0xFFD0D0D0),
+            color = textSecondary,
             fontSize = 13.sp
         )
         Slider(
@@ -1544,7 +1731,7 @@ private fun ColorFilterSheetContent(
 
         Text(
             text = "Warm night tint (${(filter.warmth * 100).roundToInt()}%)",
-            color = Color(0xFFD0D0D0),
+            color = textSecondary,
             fontSize = 13.sp
         )
         Slider(
@@ -1563,6 +1750,7 @@ private fun ColorFilterSheetContent(
             title = "Grayscale mode",
             subtitle = "Pure black & white manga look",
             checked = filter.grayscale,
+            isDark = isDark,
             onCheckedChange = { onFilterChange(filter.copy(enabled = true, grayscale = it)) }
         )
 
@@ -1570,6 +1758,7 @@ private fun ColorFilterSheetContent(
             title = "Invert colors",
             subtitle = "Dark background night reading",
             checked = filter.invert,
+            isDark = isDark,
             onCheckedChange = { onFilterChange(filter.copy(enabled = true, invert = it)) }
         )
 
@@ -1581,8 +1770,8 @@ private fun ColorFilterSheetContent(
             Button(
                 onClick = { onFilterChange(ReaderColorFilter()) },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF2A2A2A),
-                    contentColor = Color.White
+                    containerColor = if (isDark) Color(0xFF2A2A2A) else Color(0xFFE0E0E6),
+                    contentColor = textPrimary
                 ),
                 modifier = Modifier.weight(1f)
             ) {
@@ -1604,6 +1793,8 @@ private fun ColorFilterSheetContent(
 
 @Composable
 private fun ReaderAdvancedSettingsContent(
+    displayTheme: ReaderDisplayTheme,
+    isDark: Boolean,
     progressBarRtl: Boolean,
     volumeKeys: Boolean,
     keepScreenOn: Boolean,
@@ -1611,6 +1802,7 @@ private fun ReaderAdvancedSettingsContent(
     tapZones: Boolean,
     alwaysShowBar: Boolean,
     autoScrollSpeed: Float,
+    onDisplayThemeChange: (ReaderDisplayTheme) -> Unit,
     onProgressBarRtlChange: (Boolean) -> Unit,
     onVolumeKeysChange: (Boolean) -> Unit,
     onKeepScreenOnChange: (Boolean) -> Unit,
@@ -1619,72 +1811,242 @@ private fun ReaderAdvancedSettingsContent(
     onAlwaysShowBarChange: (Boolean) -> Unit,
     onAutoScrollSpeedChange: (Float) -> Unit
 ) {
+    val textPrimary = if (isDark) Color.White else Color(0xFF121212)
+    val textSecondary = if (isDark) Color(0xFF9C9CA6) else Color(0xFF60606A)
+    val cardBg = if (isDark) Color(0xFF1E1E22) else Color(0xFFFFFFFF)
+    val dividerColor = if (isDark) Color(0xFF2B2B31) else Color(0xFFEAEAEF)
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 24.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text(
-            text = "Advanced reader options",
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            fontSize = 18.sp,
-            modifier = Modifier.padding(bottom = 12.dp)
-        )
-
-        SettingsSwitchRow(
-            title = "Progress bar Right → Left",
-            subtitle = if (progressBarRtl) "Abhi Right se Left chal raha hai" else "Abhi Left se Right chal raha hai",
-            checked = progressBarRtl,
-            onCheckedChange = onProgressBarRtlChange
-        )
-        SettingsSwitchRow(
-            title = "Always show progress bar",
-            subtitle = "Neeche fast page-flip slider hamesha dikhe",
-            checked = alwaysShowBar,
-            onCheckedChange = onAlwaysShowBarChange
-        )
-        SettingsSwitchRow(
-            title = "Volume buttons navigation",
-            subtitle = "Volume Up/Down se page palto",
-            checked = volumeKeys,
-            onCheckedChange = onVolumeKeysChange
-        )
-        SettingsSwitchRow(
-            title = "Tap zones",
-            subtitle = "Left/Right side tap par page change",
-            checked = tapZones,
-            onCheckedChange = onTapZonesChange
-        )
-        SettingsSwitchRow(
-            title = "Keep screen on",
-            subtitle = "Padhte waqt screen off na ho",
-            checked = keepScreenOn,
-            onCheckedChange = onKeepScreenOnChange
-        )
-        SettingsSwitchRow(
-            title = "Auto-next chapter/volume",
-            subtitle = "Last page ke baad agla volume khule",
-            checked = autoNext,
-            onCheckedChange = onAutoNextChange
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-            text = "Auto-scroll speed (${String.format(Locale.US, "%.1f", autoScrollSpeed)}x)",
-            color = Color(0xFFD0D0D0),
-            fontSize = 13.sp
-        )
-        Slider(
-            value = autoScrollSpeed,
-            onValueChange = onAutoScrollSpeedChange,
-            valueRange = 0.4f..2.8f,
-            colors = SliderDefaults.colors(
-                thumbColor = Color(0xFF22C55E),
-                activeTrackColor = Color(0xFF22C55E)
+        Column(modifier = Modifier.padding(horizontal = 4.dp)) {
+            Text(
+                text = "Reader Settings",
+                color = textPrimary,
+                fontWeight = FontWeight.Bold,
+                fontSize = 20.sp
             )
+            Text(
+                text = "Display, controls aur reading experience customize karo",
+                color = textSecondary,
+                fontSize = 12.sp
+            )
+        }
+
+        // Section 1: Display Theme
+        SettingsSectionCard(title = "DISPLAY & THEME", isDark = isDark, cardBg = cardBg) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ThemeOptionTile(
+                    title = "Bright",
+                    icon = Icons.Filled.LightMode,
+                    selected = displayTheme == ReaderDisplayTheme.BRIGHT,
+                    isDark = isDark,
+                    onClick = { onDisplayThemeChange(ReaderDisplayTheme.BRIGHT) },
+                    modifier = Modifier.weight(1f)
+                )
+                ThemeOptionTile(
+                    title = "AMOLED",
+                    icon = Icons.Filled.DarkMode,
+                    selected = displayTheme == ReaderDisplayTheme.AMOLED,
+                    isDark = isDark,
+                    onClick = { onDisplayThemeChange(ReaderDisplayTheme.AMOLED) },
+                    modifier = Modifier.weight(1f)
+                )
+                ThemeOptionTile(
+                    title = "System",
+                    icon = Icons.Filled.BrightnessAuto,
+                    selected = displayTheme == ReaderDisplayTheme.SYSTEM,
+                    isDark = isDark,
+                    onClick = { onDisplayThemeChange(ReaderDisplayTheme.SYSTEM) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        // Section 2: Progress Bar
+        SettingsSectionCard(title = "PROGRESS BAR", isDark = isDark, cardBg = cardBg) {
+            SettingsSwitchRow(
+                title = "Right → Left Direction",
+                subtitle = if (progressBarRtl) "Progress bar Right se Left chal raha hai" else "Progress bar Left se Right chal raha hai",
+                checked = progressBarRtl,
+                isDark = isDark,
+                onCheckedChange = onProgressBarRtlChange,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+            )
+            HorizontalDivider(color = dividerColor, thickness = 1.dp, modifier = Modifier.padding(horizontal = 14.dp))
+            SettingsSwitchRow(
+                title = "Always Show Progress Bar",
+                subtitle = "Off rakhne par tap karne se hi dikhega",
+                checked = alwaysShowBar,
+                isDark = isDark,
+                onCheckedChange = onAlwaysShowBarChange,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+            )
+        }
+
+        // Section 3: Navigation & Controls
+        SettingsSectionCard(title = "NAVIGATION", isDark = isDark, cardBg = cardBg) {
+            SettingsSwitchRow(
+                title = "Tap Zones",
+                subtitle = "Left/Right side tap se page palto",
+                checked = tapZones,
+                isDark = isDark,
+                onCheckedChange = onTapZonesChange,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+            )
+            HorizontalDivider(color = dividerColor, thickness = 1.dp, modifier = Modifier.padding(horizontal = 14.dp))
+            SettingsSwitchRow(
+                title = "Volume Buttons Navigation",
+                subtitle = "Volume Up/Down se page change karo",
+                checked = volumeKeys,
+                isDark = isDark,
+                onCheckedChange = onVolumeKeysChange,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+            )
+            HorizontalDivider(color = dividerColor, thickness = 1.dp, modifier = Modifier.padding(horizontal = 14.dp))
+            SettingsSwitchRow(
+                title = "Keep Screen On",
+                subtitle = "Padhte waqt screen off na ho",
+                checked = keepScreenOn,
+                isDark = isDark,
+                onCheckedChange = onKeepScreenOnChange,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+            )
+            HorizontalDivider(color = dividerColor, thickness = 1.dp, modifier = Modifier.padding(horizontal = 14.dp))
+            SettingsSwitchRow(
+                title = "Auto-Next Volume/Chapter",
+                subtitle = "Last page ke baad agla volume khule",
+                checked = autoNext,
+                isDark = isDark,
+                onCheckedChange = onAutoNextChange,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+            )
+        }
+
+        // Section 4: Auto Scroll Speed
+        SettingsSectionCard(title = "AUTO-SCROLL", isDark = isDark, cardBg = cardBg) {
+            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Scroll Speed",
+                        color = textPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color(0xFF4FA3E3).copy(alpha = 0.16f)
+                    ) {
+                        Text(
+                            text = "${String.format(Locale.US, "%.1f", autoScrollSpeed)}x",
+                            color = Color(0xFF4FA3E3),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Slider(
+                    value = autoScrollSpeed,
+                    onValueChange = onAutoScrollSpeedChange,
+                    valueRange = 0.4f..2.8f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color(0xFF4FA3E3),
+                        activeTrackColor = Color(0xFF4FA3E3),
+                        inactiveTrackColor = if (isDark) Color(0xFF36363D) else Color(0xFFE0E0E6)
+                    )
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSectionCard(
+    title: String,
+    isDark: Boolean,
+    cardBg: Color,
+    content: @Composable () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = title,
+            color = if (isDark) Color(0xFF8E8E98) else Color(0xFF6B6B76),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.8.sp,
+            modifier = Modifier.padding(start = 6.dp)
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(cardBg)
+                .border(
+                    1.dp,
+                    if (isDark) Color(0xFF2B2B31) else Color(0xFFE5E5EB),
+                    RoundedCornerShape(16.dp)
+                )
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun ThemeOptionTile(
+    title: String,
+    icon: ImageVector,
+    selected: Boolean,
+    isDark: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bg = when {
+        selected -> Color(0xFF4FA3E3).copy(alpha = 0.18f)
+        isDark -> Color(0xFF2A2A30)
+        else -> Color(0xFFF2F2F7)
+    }
+    val border = if (selected) Color(0xFF4FA3E3) else Color.Transparent
+    val tint = if (selected) Color(0xFF4FA3E3) else if (isDark) Color(0xFFD0D0D8) else Color(0xFF3A3A40)
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(bg)
+            .border(1.5.dp, border, RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = title,
+            tint = tint,
+            modifier = Modifier.size(20.dp)
+        )
+        Text(
+            text = title,
+            color = tint,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
         )
     }
 }
@@ -1694,25 +2056,39 @@ private fun SettingsSwitchRow(
     title: String,
     subtitle: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    isDark: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 8.dp),
+            .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Text(text = subtitle, color = Color(0xFF9A9A9A), fontSize = 12.sp)
+            Text(
+                text = title,
+                color = if (isDark) Color.White else Color(0xFF141414),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = subtitle,
+                color = if (isDark) Color(0xFF9A9AA4) else Color(0xFF666670),
+                fontSize = 12.sp
+            )
         }
+        Spacer(modifier = Modifier.width(8.dp))
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.Black,
-                checkedTrackColor = Color(0xFF22C55E)
+                checkedThumbColor = Color.White,
+                checkedTrackColor = Color(0xFF4FA3E3),
+                uncheckedThumbColor = if (isDark) Color(0xFFB0B0B8) else Color(0xFF7A7A82),
+                uncheckedTrackColor = if (isDark) Color(0xFF2E2E35) else Color(0xFFE0E0E6)
             )
         )
     }
